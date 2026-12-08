@@ -1,0 +1,85 @@
+package main
+
+import (
+	"encoding/json"
+	"time"
+)
+
+const zeroStockSource = itemJoin + ` JOIN pos.products p ON p.id=i.product_id
+	WHERE p.is_active AND i.is_active AND b.quantity=0`
+const dashboardStock = `(` + itemJSON + ` || jsonb_build_object('product_name',p.name))`
+
+func dashboardOutOfStock(r *catalogRequest) (any, error) {
+	p, err := page(r)
+	if err != nil {
+		return nil, err
+	}
+	return p.read(r, `SELECT `+dashboardStock+`,lower(p.name),i.id::text`+zeroStockSource+`
+		AND (lower(p.name),i.id)>($1,$2::bigint) ORDER BY lower(p.name),i.id LIMIT $3`, p.key, p.id)
+}
+func dashboard(r *catalogRequest) (any, error) {
+	p, err := page(r, "date_from", "date_to")
+	if err != nil {
+		return nil, err
+	}
+	if r.URL.Query().Has("limit") || r.URL.Query().Has("cursor") {
+		return nil, bad
+	}
+	custom := len(p.filters) > 0
+	if custom && r.user.Role != "MANAGER" {
+		return nil, forbidden
+	}
+	zone, err := time.LoadLocation(r.zone)
+	if err != nil {
+		return nil, err
+	}
+	today := time.Now().In(zone).Format(time.DateOnly)
+	if !custom {
+		p.filters.Set("date_from", today)
+		p.filters.Set("date_to", today)
+	}
+	start, end, err := p.dateRange(r.zone)
+	if err != nil || start == nil || end == nil {
+		return nil, bad
+	}
+	f := salesFilter{period: reportPeriod{p.filters.Get("date_from"), p.filters.Get("date_to"), r.zone}, start: *start, end: *end}
+	totals, err := salesSummary(r, f)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := r.jsonRow(`SELECT jsonb_build_object('count',coalesce(max(hits),0),'items',coalesce(jsonb_agg(data ORDER BY created_at,id),'[]'))
+		FROM (SELECT ` + saleSummary + ` AS data,count(*) OVER () AS hits,s.created_at,s.id
+		FROM pos.sales s LEFT JOIN pos.sale_cancellations c ON c.sale_id=s.id
+		WHERE s.method='TRANSFER' AND s.status='PENDING_CONFIRMATION' ORDER BY s.created_at,s.id LIMIT 5) q`)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.jsonRow(`SELECT jsonb_build_object('count',coalesce(max(hits),0),'items',coalesce(jsonb_agg(data ORDER BY name,id),'[]'))
+		FROM (SELECT ` + dashboardStock + ` AS data,count(*) OVER () AS hits,lower(p.name) AS name,i.id` + zeroStockSource + `
+		ORDER BY lower(p.name),i.id LIMIT 5) q`)
+	if err != nil {
+		return nil, err
+	}
+	recent, err := r.jsonRow(`SELECT coalesce(jsonb_agg(data ORDER BY created_at DESC,id DESC),'[]')
+		FROM (SELECT ` + saleSummary + ` AS data,s.created_at,s.id FROM pos.sales s LEFT JOIN pos.sale_cancellations c ON c.sale_id=s.id
+		ORDER BY s.created_at DESC,s.id DESC LIMIT 5) q`)
+	if err != nil {
+		return nil, err
+	}
+	var trend json.RawMessage
+	if r.user.Role == "MANAGER" {
+		if !custom {
+			f.start = f.start.AddDate(0, 0, -6)
+		}
+		trend, err = r.jsonRow(`WITH daily AS (
+			SELECT (s.confirmed_at AT TIME ZONE $5)::date AS day,sum(s.total_idr) AS revenue`+successful+` GROUP BY 1
+		) SELECT jsonb_agg(jsonb_build_object('date',to_char(d,'YYYY-MM-DD'),'revenue_idr',coalesce(revenue,0)::text) ORDER BY d)
+		FROM generate_series(($1::timestamptz AT TIME ZONE $5)::date::timestamp,
+			($2::timestamptz AT TIME ZONE $5)::date::timestamp-interval '1 day',interval '1 day') days(d)
+		LEFT JOIN daily ON daily.day=d::date`, append(f.args(), r.zone)...)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return fields{"summary": totals, "pending_transfers": pending, "out_of_stock": out, "recent_sales": recent, "trend": trend}, nil
+}

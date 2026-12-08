@@ -56,6 +56,8 @@ Produk reguler mempunyai satu identitas stok dan satu atau beberapa pilihan satu
 | `app_users` | `id` PK, `username varchar(80)`, `username_key varchar(80) UNIQUE`, `display_name varchar(120)`, `password_hash text`, `role varchar(16)` dengan nilai CASHIER atau MANAGER, `is_active boolean default true`, `created_at`, `updated_at`. Kunci pengguna memakai normalisasi trim dan huruf kecil. Simpan hanya hash kata sandi. |
 | `user_sessions` | `id` PK, `user_id` FK, `token_digest bytea UNIQUE` berukuran 32 byte, `created_at`, `expires_at`, `revoked_at` opsional. CHECK kedaluwarsa setelah dibuat, dan pencabutan tidak lebih awal dari waktu pembuatan. Simpan digest token, bukan token mentah. Cek status akun dan peran terkini pada operasi. |
 
+Sebelum autentikasi, `anonymous_sessions` menyimpan `token_digest bytea` 32 byte sebagai PK dan `expires_at timestamptz` berindeks. Tidak ada FK ke akun. Saat login, penghapusan sesi anonim dan insert `user_sessions` di-commit bersama. Sesi anonim kedaluwarsa dibersihkan saat penerbitan sesi anonim baru.
+
 Tambahkan tabel `account_events` dengan `id` PK, `action varchar(24)` bernilai BOOTSTRAP, CREATE, atau DEACTIVATE, `actor_id` dan `target_user_id` FK, serta `occurred_at timestamptz`. Untuk BOOTSTRAP, pelaku dan target adalah akun pertama yang baru dibuat. Jangan simpan kredensial pada event.
 
 Serialisasikan bootstrap dan perubahan akun dengan satu kunci advisory PostgreSQL tingkat transaksi yang khusus untuk administrasi akun. Bootstrap hanya berjalan jika belum ada akun. Pembuatan mencatat event dalam transaksi yang sama. Penonaktifan memeriksa jumlah Pengelola aktif saat memegang kunci. Jika target merupakan Pengelola aktif terakhir, tolak operasi. Bila diizinkan, ubah status akun, cabut sesi aktif, dan tulis event dalam satu commit. Pengulangan penonaktifan akun yang sudah nonaktif tidak menulis event kedua.
@@ -110,6 +112,16 @@ Jenis perubahan menentukan tanda delta melalui layanan: SALE negatif, RECEIPT da
 
 Gunakan CHECK untuk aturan satu baris. Aturan yang menjumlahkan atau membandingkan baris antar tabel divalidasi oleh layanan dalam transaksi sebelum commit. Jangan menggantungkan CHECK pada pembacaan tabel lain. Pembelian yang menunggu dapat dikoreksi, tetapi identitas stok historis yang telah digunakan tidak boleh diganti atau dihapus.
 
+### Izin runtime katalog dan persediaan
+
+Setelah migrasi `001_accounts.sql` sampai `006_reporting_indexes.sql`, pemilik skema menjalankan `backend/migrations/grant_runtime.sql`. `pos_runtime` memerlukan `USAGE` pada skema `pos`, `SELECT` dan `INSERT` pada tabel katalog/persediaan, serta `UPDATE` hanya pada kolom konfigurasi katalog, perubahan saldo/revisi/penetapan awal, dan hasil klaim idempotensi. Event dan mutasi stok hanya dapat dibaca dan ditambahkan. Tidak diperlukan `DELETE` pada tabel Tahap 3, hak DDL, atau kepemilikan tabel.
+
+Migrasi 003 menambah penjualan Cash reguler, snapshot item dan rincian stok, serta FK penjualan pada event dan hasil idempotensi. Saat mengganti satuan utama, periksa mutasi dan referensi penjualan di bawah kunci saldo yang sama. Runtime hanya membaca dan menambah data ketiga tabel penjualan; `USAGE` pada `pos.sales_id_seq` diperlukan untuk alokasi nomor `TB-<id>`.
+
+Migrasi `004_thread_cash_sales.sql` memperluas tabel yang sama untuk CASH benang: `sale_unit_id` tetap wajib untuk REGULAR dan harus null untuk THREAD. Tiap rincian stok menyimpan snapshot `color_name` pada penjualan benang. Hak `SELECT` dan `INSERT` tingkat tabel dari migrasi sebelumnya sudah cukup untuk `pos_runtime`.
+
+Migrasi 005 menambah status Transfer, referensi bank unik, catatan pembatalan dan event `SALE_REVERSAL`. Runtime mendapat `UPDATE` pada kolom transisi, pembayaran, dan total di `sales`; `DELETE` pada dua tabel rincian untuk mengganti item setelah layanan mengunci dan memvalidasi Transfer menunggu; serta `SELECT, INSERT` pada `sale_cancellations`. Pengembalian fisik dibaca dari mutasi event pembalikan, terpisah dari debit penjualan asli.
+
 ## 5. Protokol perubahan data dan konkurensi
 
 Gunakan READ COMMITTED untuk operasi tulis dengan penguncian eksplisit. Urutan penguncian untuk perubahan penjualan adalah kunci idempotensi → baris transaksi bila sudah ada → saldo terdampak dalam urutan naik `stock_item_id`. Operasi manual persediaan mengunci saldo yang relevan dengan urutan sama. Jalur admin yang mengubah dimensi satuan stok juga mengikuti penguncian saldo.
@@ -140,6 +152,8 @@ Gunakan indeks yang sudah tercipta dari PK serta UNIQUE. Pembacaan hasil operasi
 Laporan sales memakai filter status SUCCESS dan interval waktu konfirmasi. Laporan pembatalan mengambil `previous_status = 'SUCCESS'` dan interval waktu pembatalan, lalu merujuk transaksi asli untuk filter metode dan nama pengirim. Gunakan rentang `[start_at, end_at)` dalam instan. Jumlah transaksi dan omzet dihitung sebelum bergabung dengan item. Untuk pembatalan lintas periode, pengeluaran dari omzet terjadi pada periode konfirmasi karena status sudah CANCELLED. Baris pembatalan tampil pada periode pembatalan tanpa dikurangkan lagi dari omzet.
 
 Dashboard memakai query sales yang sama untuk periode omzet, query antrean lintas periode, dan saldo nol untuk stok aktif. Laporan di aplikasi dan ekspor Excel memakai filter yang sama. Saat mengambil beberapa lembar, gunakan satu transaksi baca READ ONLY REPEATABLE READ untuk materialisasi data sumber, lalu tutup snapshot sebelum menulis file. Nama pengirim dan label dari input pengguna diekspor sebagai sel teks.
+
+Migrasi `006_reporting_indexes.sql` menambah indeks parsial waktu konfirmasi untuk `SUCCESS` dan waktu pembatalan untuk pembatalan dari `SUCCESS`. Dashboard, laporan dan ekspor menggunakan izin baca runtime yang sudah diberikan pada tahap sebelumnya.
 
 ## 7. Contoh pemetaan transaksi
 

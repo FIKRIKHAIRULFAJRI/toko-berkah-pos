@@ -14,6 +14,10 @@
 - Field opsional dapat dihilangkan pada request kecuali PATCH yang mendefinisikan field nullable. Response detail memakai null untuk field yang tidak berlaku. Request yang mengandung field tidak dikenal ditolak supaya kesalahan integrasi terlihat.
 - Daftar mendukung `limit` default 20, maksimum 100, dan `cursor` opaque. Cursor mengikat filter, urutan, dan versi kontrak. Filter berubah berarti mulai dari halaman pertama. Urutan selalu menyertakan ID sebagai pemutus seri. Pagination langsung mencerminkan data terkini; ekspor memakai snapshot tersendiri.
 
+### 1.1 Diagnostik (publik)
+
+`GET /health` memeriksa proses HTTP tanpa mengakses database: 200 `{"data":{"status":"ok"}}`. `GET /ready` melakukan ping PostgreSQL dengan batas dua detik: 200 `{"data":{"status":"ready"}}` atau 503 Problem Details `TEMPORARILY_UNAVAILABLE`. Keduanya memakai `Cache-Control: no-store`.
+
 ## 2. Login, sesi, dan izin
 
 | Metode dan path | Akses | Request | Respons |
@@ -33,6 +37,8 @@
 | Laporan rinci dan ekspor | — | Ya |
 
 Backend mengambil pelaku dari sesi dan memeriksa peran pada setiap request. Field seperti actor_id, confirmed_at, status akhir, dan total server tidak diterima dari body. Saat sesi habis, UI mengarahkan pengguna ke login sambil mempertahankan konteks lokal yang diperlukan untuk tindak lanjut.
+
+Cookie `__Host-pos_session` berisi token acak. Sebelum login, server menyimpan digest SHA-256 token selama 15 menit di `pos.anonymous_sessions`, tanpa akun anonim. `GET /auth/session` menggunakan kembali sesi yang masih berlaku. Token CSRF adalah HMAC-SHA-256 dengan kunci token cookie dan pesan `pos/csrf/v1`, dikirim sebagai base64url tanpa padding. Validasi memerlukan sesi yang masih berlaku, header CSRF, dan Origin persis `APP_ORIGIN`. Login berhasil mengonsumsi sesi anonim (atau mencabut sesi akun sebelumnya) dan membuat sesi akun baru selama delapan jam dalam satu transaksi. `pos.user_sessions.user_id` selalu merujuk akun nyata. Logout mencabut sesi di server dan menghapus cookie. Browser mengakses API melalui HTTPS pada origin yang sama.
 
 ### 2.1 Pengelolaan akun
 
@@ -225,7 +231,7 @@ Untuk laporan, periode wajib. `method` jika diisi adalah CASH atau TRANSFER. `se
 | `ReportSale` | `id`, `sale_number`, `confirmed_at`, `method`, `sender_name` nullable, `confirmer_name`, `total_idr`. Klik untuk detail melalui GET /sales/{id}. |
 | Rekap produk | `product_id`, `product_name`, `kind`, `unit_label`, `quantity`, `revenue_idr`. Kelompokkan berdasarkan ID produk dan teks satuan tersimpan. Jika snapshot nama berbeda, tampilkan nama dari item terakhir berdasarkan waktu konfirmasi, ID transaksi, lalu nomor baris. |
 | `ReportCancellation` | `sale_id`, `sale_number`, `cancelled_at`, `method`, `original_total_idr`, `reason`, `canceller_name`. |
-| `Dashboard` | `summary` berupa ReportSummary, `pending_transfers` dengan `count` dan lima SaleSummary tertua, `out_of_stock` dengan `count` dan lima StockItem disertai `product_name`, `recent_sales` berupa lima SaleSummary terbaru, `trend` berupa deret `date`, `revenue_idr` atau null. |
+| `Dashboard` | `summary` berupa ReportSummary, `pending_transfers` dengan `count` dan `items` berisi hingga lima SaleSummary tertua, `out_of_stock` dengan `count` dan `items` berisi hingga lima StockItem disertai `product_name`, `recent_sales` berupa daftar hingga lima SaleSummary terbaru, `trend` berupa deret `date`, `revenue_idr` atau null. Hari tanpa penjualan dalam tren pengelola memiliki `revenue_idr: "0"`. |
 
 Daftar antrean lengkap tersedia lewat GET /sales dengan `status=PENDING_CONFIRMATION&method=TRANSFER`. GET /sales memakai urutan terbaru dahulu; cuplikan di Dashboard diurutkan tertua dahulu. Daftar stok habis lengkap untuk kedua peran tersedia lewat `GET /dashboard/out-of-stock` dengan pagination, urut nama produk lalu ID stok, hanya saldo nol dari produk dan identitas stok aktif. Endpoint ini merupakan tampilan operasional terbatas. Riwayat mutasi tetap khusus pengelola.
 
@@ -244,6 +250,7 @@ Gunakan Problem Details sesuai RFC 9457 dengan `Content-Type: application/proble
 | 403 | `FORBIDDEN`, `CSRF_INVALID` | Role tidak berhak atau pemeriksaan CSRF gagal. |
 | 404 | `NOT_FOUND` | Entitas tidak ada atau katalog tidak tersedia bagi peran tersebut. |
 | 404 | `OPERATION_RESULT_NOT_FOUND` | Hasil commit belum terlihat atau kunci tidak dapat ditemukan untuk akun ini. Status operasi belum dapat dipastikan. |
+| 405 | `METHOD_NOT_ALLOWED` | Metode HTTP tidak tersedia pada endpoint tersebut. Header `Allow` memuat metode yang didukung. |
 | 409 | `PRICE_CHANGED`, `TOTAL_CHANGED`, `STOCK_FACTOR_CHANGED`, `STOCK_UNIT_CHANGED` | Tampilkan data terkini dan minta kasir meninjau sebelum simpan. Context untuk konflik item reguler berisi `line_index` berbasis nol, `current_unit_price_idr`, `current_stock_factor`, `current_stock_unit`, dan `current_stock_quantity`. Konflik total memuat `current_total_idr`. Konflik satuan benang memuat `line_index`, `stock_item_id` dan `current_stock_unit`. |
 | 409 | `INSUFFICIENT_STOCK` | Tampilkan kebutuhan dan saldo per barang/warna. Transfer tetap menunggu. |
 | 409 | `REVISION_CONFLICT`, `INVALID_STATUS_TRANSITION` | Muat detail terbaru sebelum melakukan tindakan lain. |

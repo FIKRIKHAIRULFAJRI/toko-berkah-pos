@@ -156,7 +156,7 @@ Pengelola pertama disiapkan lewat prosedur bootstrap. Layar login hanya menerima
 | Keadaan API/UI | Perilaku layar |
 |---|---|
 | Pemuatan, kosong, atau gagal | Gunakan indikator pemuatan yang jelas. Halaman kosong menjelaskan langkah berikutnya. Pada kegagalan baca, beri tombol coba lagi tanpa menghapus filter atau data form. |
-| 422 VALIDATION_FAILED | Petakan JSON Pointer ke field, termasuk indeks item dan warna. Tampilkan pesan dengan bahasa kasir. |
+| 422 VALIDATION_FAILED | Jika `errors` tersedia, petakan JSON Pointer ke field, termasuk indeks item dan warna. Jika tidak tersedia, tampilkan `detail` di tingkat formulir dan pertahankan input agar pengguna bisa memperbaikinya. |
 | 409 PRICE_CHANGED, TOTAL_CHANGED, STOCK_FACTOR_CHANGED, STOCK_UNIT_CHANGED | Pertahankan keranjang. Tampilkan perbedaan, minta pratinjau baru, lalu konfirmasi ulang tindakan. Jangan mengirim otomatis ke pembayaran. |
 | 409 INSUFFICIENT_STOCK | Tampilkan kekurangan per identitas stok. Cash tetap belum selesai; Transfer tetap menunggu. |
 | 409 REVISION_CONFLICT atau INVALID_STATUS_TRANSITION | Muat ulang detail dan perlihatkan revisi/status terbaru. Jangan menimpa koreksi pengguna lain atau memakai konfirmasi dari revisi lama. |
