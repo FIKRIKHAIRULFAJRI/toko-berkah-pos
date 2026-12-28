@@ -10,13 +10,13 @@ RUN npm run build
 
 # Stage 2: Build Go backend binary
 FROM golang:1.27-alpine AS backend-builder
-WORKDIR /src/backend
+WORKDIR /src
 
-COPY backend/go.mod backend/go.sum ./
+COPY go.mod go.sum ./
 RUN go mod download
 
-COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
+COPY backend/ ./backend/
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/server ./backend/cmd/server
 
 # Stage 3: Minimal production runtime (serves API + SPA on one HTTPS origin)
 FROM alpine:3.21

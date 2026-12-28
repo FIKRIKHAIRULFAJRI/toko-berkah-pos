@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -179,7 +179,7 @@ func TestPasswordRecoveryPIN(t *testing.T) {
 	newCashier := func(pin string) map[string]string {
 		return map[string]string{"username": "kasir", "display_name": "Kasir", "role": "CASHIER", "password": kasirPW, "recovery_pin": pin}
 	}
-	for _, pin := range []string{"123", "1234", "12345", "1234567", "12345a", " 123456", "１２３４５６"} {
+	for _, pin := range []string{"123", "1234", "12345", "1234567", "12345a", " 123456", "ï¼‘ï¼’ï¼“ï¼”ï¼•ï¼–"} {
 		status, r, _ := request(owner, "POST", "users", origin, newCashier(pin))
 		expect("create with PIN "+pin, status, r, 422, "VALIDATION_FAILED")
 	}

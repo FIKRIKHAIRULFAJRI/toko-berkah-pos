@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"fmt"
@@ -47,18 +47,18 @@ func formatExportPeriod(from, to string) string {
 		if from == to {
 			return from
 		}
-		return from + " – " + to
+		return from + " â€“ " + to
 	}
 	if from == to {
 		return fmt.Sprintf("%d %s %d", start.Day(), idMonthsFull[start.Month()-1], start.Year())
 	}
 	if start.Year() == end.Year() && start.Month() == end.Month() {
-		return fmt.Sprintf("%d – %d %s %d", start.Day(), end.Day(), idMonthsFull[end.Month()-1], end.Year())
+		return fmt.Sprintf("%d â€“ %d %s %d", start.Day(), end.Day(), idMonthsFull[end.Month()-1], end.Year())
 	}
 	if start.Year() == end.Year() {
-		return fmt.Sprintf("%d %s – %d %s %d", start.Day(), idMonthsFull[start.Month()-1], end.Day(), idMonthsFull[end.Month()-1], end.Year())
+		return fmt.Sprintf("%d %s â€“ %d %s %d", start.Day(), idMonthsFull[start.Month()-1], end.Day(), idMonthsFull[end.Month()-1], end.Year())
 	}
-	return fmt.Sprintf("%d %s %d – %d %s %d", start.Day(), idMonthsFull[start.Month()-1], start.Year(), end.Day(), idMonthsFull[end.Month()-1], end.Year())
+	return fmt.Sprintf("%d %s %d â€“ %d %s %d", start.Day(), idMonthsFull[start.Month()-1], start.Year(), end.Day(), idMonthsFull[end.Month()-1], end.Year())
 }
 
 func formatExportMethod(code string) string {
@@ -286,7 +286,7 @@ func (x *salesWorkbook) build() (*excelize.File, error) {
 
 	// Title & period banner.
 	_ = book.MergeCell(sheet, "A1", "J1")
-	_ = book.SetCellStr(sheet, "A1", "LAPORAN PENJUALAN — TOKO BERKAH POS")
+	_ = book.SetCellStr(sheet, "A1", "LAPORAN PENJUALAN â€” TOKO BERKAH POS")
 	_ = book.SetCellStyle(sheet, "A1", "J1", titleStyle)
 	_ = book.SetRowHeight(sheet, 1, 26)
 

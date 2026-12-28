@@ -1,4 +1,4 @@
-module toko-berkah-pos/backend
+module toko-berkah-pos
 
 go 1.27.1
 

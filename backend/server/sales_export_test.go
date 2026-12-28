@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"testing"
@@ -9,9 +9,9 @@ import (
 func TestFormatExportPeriod(t *testing.T) {
 	cases := [][3]string{
 		{"2026-12-25", "2026-12-25", "25 Desember 2026"},
-		{"2026-12-20", "2026-12-25", "20 – 25 Desember 2026"},
-		{"2026-11-28", "2026-12-02", "28 November – 2 Desember 2026"},
-		{"2026-12-28", "2027-01-02", "28 Desember 2026 – 2 Januari 2027"},
+		{"2026-12-20", "2026-12-25", "20 â€“ 25 Desember 2026"},
+		{"2026-11-28", "2026-12-02", "28 November â€“ 2 Desember 2026"},
+		{"2026-12-28", "2027-01-02", "28 Desember 2026 â€“ 2 Januari 2027"},
 	}
 	for _, c := range cases {
 		if got := formatExportPeriod(c[0], c[1]); got != c[2] {
@@ -64,7 +64,7 @@ func TestSalesWorkbookBuildPopulated(t *testing.T) {
 		}
 		return v
 	}
-	if raw("A1") != "LAPORAN PENJUALAN — TOKO BERKAH POS" {
+	if raw("A1") != "LAPORAN PENJUALAN â€” TOKO BERKAH POS" {
 		t.Fatalf("A1 = %q", raw("A1"))
 	}
 	if raw("A2") != "Periode: 25 Desember 2026" {
