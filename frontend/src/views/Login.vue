@@ -167,7 +167,7 @@ async function submitReset() {
         </template>
 
         <template v-else>
-          <button type="button" class="-ms-1.5 mb-2 inline-flex min-h-10 w-fit cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1.5 text-[.85rem] font-medium text-accent underline-offset-3 hover:bg-surface-hover hover:underline disabled:cursor-not-allowed disabled:opacity-60" :disabled="busy" @click="switchMode('login')">
+          <button type="button" class="mb-2 inline-flex min-h-10 w-fit cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-0 text-[.85rem] font-medium text-accent underline-offset-3 hover:underline disabled:cursor-not-allowed disabled:opacity-60" :disabled="busy" @click="switchMode('login')">
             <ArrowLeft :size="16" aria-hidden="true" />Kembali ke Masuk
           </button>
           <h1 class="m-0 text-balance text-[clamp(1.6rem,3.2vw,2.1rem)] font-semibold leading-[1.2] tracking-[-.035em] text-ink" id="login-title">Lupa Kata Sandi</h1>
