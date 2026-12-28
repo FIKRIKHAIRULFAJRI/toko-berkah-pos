@@ -1,0 +1,27 @@
+<!doctype html>
+<html class="**:box-border box-border [:where(&_*)]:border-0 [:where(&)_:is(button,input,select)]:[font:inherit]
+  [:where(&)_:focus-visible]:outline-3 [:where(&)_:focus-visible]:outline-solid
+  [:where(&)_:focus-visible]:outline-focus [:where(&)_:focus-visible]:outline-offset-3
+  [:where(&)_thead_th]:font-medium [:where(&)_tbody_th]:font-semibold
+  [:where(&)_tbody_tr:is(:hover,:focus-within)]:bg-surface-hover
+  [:where(&)_tbody_tr:last-child>:is(th,td)]:border-b-0 [:where(&)_td:has(time)]:min-w-[8rem]
+  [:where(&)_form_:where(button,select,input:not([type='checkbox'],[type='radio'],[type='file']))]:min-h-11
+  [:where(&)_:is(a,button,input,select,textarea,summary,[role='button'])]:touch-manipulation
+  [:where(&)_:is(a,button,summary,[role='button'])]:[-webkit-tap-highlight-color:transparent]
+  [:where(&)_dialog]:overscroll-contain
+  [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&_*]:[scrollbar-width:none] [&_*::-webkit-scrollbar]:hidden
+  [:where(&)_:is(h1,h2,h3)]:text-balance [:where(&)_:is(h1,h2,h3)[id]]:scroll-mt-4
+  [:where(&)_dialog::backdrop]:[background:color-mix(in_srgb,var(--color-ink)_45%,transparent)] scheme-light
+  selection:bg-accent/15 selection:text-ink
+  font-pos leading-[1.55] text-ink bg-canvas-subtle [font-synthesis:none] [touch-action:pan-x_pan-y]" lang="id">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#F6F8FC">
+    <title>Toko Berkah POS</title>
+  </head>
+  <body class="m-0 min-w-70">
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
