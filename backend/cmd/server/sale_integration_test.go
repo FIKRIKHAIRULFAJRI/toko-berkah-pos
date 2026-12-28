@@ -51,11 +51,24 @@ func TestRegularCash(t *testing.T) {
 	path := "products/" + product
 	stock := create(path+"/stock-items", fields{"base_unit": "pcs"})
 	unit := create(path+"/sale-units", fields{"label": "lusin", "price_idr": "12000", "stock_factor": "12"})
-	pcs := create(path+"/sale-units", fields{"label": "pcs", "price_idr": "1000", "stock_factor": "1"})
 	manager.call(t, "PATCH", path, fields{"is_active": true}, "", 200)
 	manager.call(t, "POST", "stock-items/"+stock+"/opening", fields{"quantity": "100"}, stockKey(), 200)
+	// Each product has exactly one sale method, so units with different factors
+	// are configured on separate products.
+	pcsProduct := create("products", fields{"name": "Pcs Uji", "kind": "REGULAR"})
+	pcsPath := "products/" + pcsProduct
+	pcsStock := create(pcsPath+"/stock-items", fields{"base_unit": "pcs"})
+	pcs := create(pcsPath+"/sale-units", fields{"label": "pcs", "price_idr": "1000", "stock_factor": "1"})
+	manager.call(t, "PATCH", pcsPath, fields{"is_active": true}, "", 200)
+	manager.call(t, "POST", "stock-items/"+pcsStock+"/opening", fields{"quantity": "76"}, stockKey(), 200)
+	microProduct := create("products", fields{"name": "Mikro Uji", "kind": "REGULAR"})
+	microPath := "products/" + microProduct
+	microStock := create(microPath+"/stock-items", fields{"base_unit": "pcs"})
+	micro := create(microPath+"/sale-units", fields{"label": "mikro", "price_idr": "1000000", "stock_factor": "0.000001"})
+	manager.call(t, "PATCH", microPath, fields{"is_active": true}, "", 200)
+	manager.call(t, "POST", "stock-items/"+microStock+"/opening", fields{"quantity": "1"}, stockKey(), 200)
 	// Round each half rupiah before summing. Preview must not reserve stock.
-	fraction := fields{"kind": "REGULAR", "product_id": product, "sale_unit_id": pcs, "quantity": "0.0005"}
+	fraction := fields{"kind": "REGULAR", "product_id": pcsProduct, "sale_unit_id": pcs, "quantity": "0.0005"}
 	rounded, _ := cash.call(t, "POST", "sales/preview", fields{"items": []fields{fraction, fraction}}, "", 200)
 	if rounded.object(t)["total_idr"] != "2" {
 		t.Fatal("half-up must be applied per line")
@@ -66,8 +79,7 @@ func TestRegularCash(t *testing.T) {
 	cash.call(t, "POST", "sales/preview", fields{"items": []fields{fraction}}, "", 422)
 	fraction["quantity"] = "0.0000001"
 	cash.call(t, "POST", "sales/preview", fields{"items": []fields{fraction}}, "", 422)
-	micro := create(path+"/sale-units", fields{"label": "mikro", "price_idr": "1000000", "stock_factor": "0.000001"})
-	fraction["sale_unit_id"], fraction["quantity"] = micro, "0.000001"
+	fraction["product_id"], fraction["sale_unit_id"], fraction["quantity"] = microProduct, micro, "0.000001"
 	cash.call(t, "POST", "sales/preview", fields{"items": []fields{fraction}}, "", 422)
 	line := fields{"kind": "REGULAR", "product_id": product, "sale_unit_id": unit, "quantity": "2"}
 	preview, _ := cash.call(t, "POST", "sales/preview", fields{"items": []fields{line}}, "", 200)
@@ -81,13 +93,13 @@ func TestRegularCash(t *testing.T) {
 	payload := fields{"method": "CASH", "items": []fields{line}, "expected_total_idr": "24000"}
 	cash.call(t, "POST", "sales", fields{"method": "CARD", "items": []fields{line}, "expected_total_idr": "24000"}, stockKey(), 422)
 	manager.call(t, "POST", "sales", payload, stockKey(), 403)
-	checkState := func(q string, sales, lines, moves int) {
+	checkState := func(stockID, q string, sales, lines, moves int) {
 		t.Helper()
 		var qty string
 		var s, l, m, claims int
 		err := pool.QueryRow(ctx, `SELECT quantity::text,(SELECT count(*) FROM pos.sales),(SELECT count(*) FROM pos.sale_items),
 			(SELECT count(*) FROM pos.stock_movements m JOIN pos.stock_events e ON m.event_id=e.id WHERE e.kind='SALE'),
-			(SELECT count(*) FROM pos.idempotency_records WHERE operation='SALE_CREATE') FROM pos.stock_balances WHERE stock_item_id=$1`, stock).Scan(&qty, &s, &l, &m, &claims)
+			(SELECT count(*) FROM pos.idempotency_records WHERE operation='SALE_CREATE') FROM pos.stock_balances WHERE stock_item_id=$1`, stockID).Scan(&qty, &s, &l, &m, &claims)
 		if err != nil || qty != q || s != sales || l != lines || m != moves || claims != sales {
 			t.Fatalf("state qty=%s sales=%d lines=%d debits=%d claims=%d err=%v", qty, s, l, m, claims, err)
 		}
@@ -99,7 +111,7 @@ func TestRegularCash(t *testing.T) {
 	if h.Get("Location") != "/api/v1/"+salePath || result["status"] != "SUCCESS" || result["total_idr"] != "24000" {
 		t.Fatal(result)
 	}
-	checkState("76", 1, 1, 1)
+	checkState(stock, "76", 1, 1, 1)
 	movement, _ := manager.call(t, "GET", "stock-items/"+stock+"/movements?kind=SALE", nil, "", 200)
 	if m := movement.list(t); len(m) != 1 || m[0]["delta"] != "-24" || m[0]["sale_number"] != result["sale_number"] {
 		t.Fatal(m)
@@ -108,7 +120,7 @@ func TestRegularCash(t *testing.T) {
 	if h.Get("Idempotency-Replayed") != "true" || h.Get("Location") != "/api/v1/"+salePath || !reflect.DeepEqual(replayed.object(t), result) {
 		t.Fatal("incorrect replay")
 	}
-	checkState("76", 1, 1, 1)
+	checkState(stock, "76", 1, 1, 1)
 	recovery := "sales/operation-results/" + key + "?operation=SALE_CREATE"
 	found, h := cash.call(t, "GET", recovery, nil, "", 200)
 	if h.Get("Cache-Control") != "no-store" || !reflect.DeepEqual(found.object(t)["result"], map[string]any(result)) {
@@ -139,15 +151,24 @@ func TestRegularCash(t *testing.T) {
 	if reject.Code != "STOCK_FACTOR_CHANGED" || reject.Context["current_stock_quantity"] != "20" {
 		t.Fatal(reject)
 	}
-	checkState("76", 1, 1, 1)
+	checkState(stock, "76", 1, 1, 1)
 	detail, _ := manager.call(t, "GET", salePath, nil, "", 200)
-	snapshot := detail.object(t)["items"].([]any)[0].(map[string]any)
+	detailObject := detail.object(t)
+	if detailObject["created_by_name"] != "cash" {
+		t.Fatal(detailObject["created_by_name"])
+	}
+	snapshot := detailObject["items"].([]any)[0].(map[string]any)
 	if snapshot["unit_price_idr"] != "12000" || snapshot["stock_lines"].([]any)[0].(map[string]any)["stock_factor"] != "12" {
 		t.Fatal(snapshot)
 	}
 	history, _ := other.call(t, "GET", "sales?method=CASH&status=SUCCESS&sale_number="+result["sale_number"].(string), nil, "", 200)
-	if v := history.list(t); len(v) != 1 || v[0]["id"] != result["id"] {
+	if v := history.list(t); len(v) != 1 || v[0]["id"] != result["id"] || !reflect.DeepEqual(v[0]["item_names"], []any{"Jarum"}) || v[0]["sender_name"] != nil {
 		t.Fatal(v)
+	}
+	if v := history.list(t); len(v) != 1 {
+		t.Fatal(v)
+	} else if _, ok := v[0]["sender_name"]; !ok {
+		t.Fatal("sale summary must include sender_name", v)
 	}
 
 	line["quantity"] = "4"
@@ -159,13 +180,11 @@ func TestRegularCash(t *testing.T) {
 	if reject.Code != "INSUFFICIENT_STOCK" || reject.Context["shortages"].([]any)[0].(map[string]any)["required"] != "80" {
 		t.Fatal(reject)
 	}
-	checkState("76", 1, 1, 1)
+	checkState(stock, "76", 1, 1, 1)
 	// Two rows consume the last 76 pcs together, with one aggregated movement.
-	line["quantity"] = "38"
-	line["sale_unit_id"] = pcs
-	line["expected_stock_factor"] = "1"
-	line["expected_unit_price_idr"] = "1000"
-	payload["expected_total_idr"] = "76000"
+	pcsLine := fields{"kind": "REGULAR", "product_id": pcsProduct, "sale_unit_id": pcs, "quantity": "38",
+		"expected_stock_factor": "1", "expected_unit_price_idr": "1000", "expected_stock_unit": "pcs"}
+	pcsPayload := fields{"method": "CASH", "items": []fields{pcsLine, pcsLine}, "expected_total_idr": "76000"}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	var responses [2]inventoryResponse
@@ -174,7 +193,7 @@ func TestRegularCash(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			responses[i], _ = cash.call(t, "POST", "sales", payload, stockKey(), 0)
+			responses[i], _ = cash.call(t, "POST", "sales", pcsPayload, stockKey(), 0)
 		}()
 	}
 	close(start)
@@ -195,5 +214,24 @@ func TestRegularCash(t *testing.T) {
 	if wins != 1 {
 		t.Fatal("expected exactly one completed sale")
 	}
-	checkState("0", 2, 3, 2)
+	checkState(pcsStock, "0", 2, 3, 2)
+	var revision string
+	if err := pool.QueryRow(ctx, `SELECT revision::text FROM pos.stock_balances WHERE stock_item_id=$1`, stock).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	manager.call(t, "POST", "stock-items/"+stock+"/adjustments", fields{"counted_quantity": "0", "reason": "uji arsip", "expected_stock_revision": revision}, stockKey(), 200)
+	archived, _ := manager.call(t, "DELETE", path, nil, "", 200)
+	if archived.object(t)["archived"] != true {
+		t.Fatal("product with sales must be archived", archived.object(t))
+	}
+	oldSale, _ := manager.call(t, "GET", salePath, nil, "", 200)
+	if items := oldSale.object(t)["items"].([]any); len(items) != 1 || items[0].(map[string]any)["product_name"] != "Jarum" {
+		t.Fatal("sale history must stay readable after archive", oldSale.object(t))
+	}
+	if catalog, _ := cash.call(t, "GET", "products?q=Jarum", nil, "", 200); len(catalog.list(t)) != 0 {
+		t.Fatal("archived product must be hidden from cashier catalog")
+	}
+	if created := create("products", fields{"name": "Jarum", "kind": "REGULAR"}); created == product {
+		t.Fatal("reused name must create a new product")
+	}
 }

@@ -54,6 +54,10 @@ func stockWrite(kind string) catalogAction {
 		if err != nil || replay != nil {
 			return replay, err
 		}
+		// Allow replay of older receipts without notes, but require notes on new ones.
+		if kind == "RECEIPT" && f.value("reason") == nil {
+			return nil, invalid
+		}
 		result, err := applyStock(r, kind, f)
 		if err != nil {
 			return nil, err
@@ -93,6 +97,14 @@ func claimOperation(r *catalogRequest, op, key string, payload []byte) (json.Raw
 func applyStock(r *catalogRequest, kind string, f fields) (stockResult, error) {
 	ctx := r.Context()
 	res := stockResult{Item: r.PathValue("item")}
+	var archived bool
+	if err := r.tx.QueryRow(ctx, `SELECT p.archived_at IS NOT NULL FROM pos.stock_items i
+		JOIN pos.products p ON p.id=i.product_id WHERE i.id=$1 FOR SHARE OF p`, res.Item).Scan(&archived); err != nil {
+		return res, err
+	}
+	if archived {
+		return res, productArchived
+	}
 	var revision int64
 	err := r.tx.QueryRow(ctx, `SELECT quantity::text,revision,opening_set_at IS NOT NULL
 		FROM pos.stock_balances WHERE stock_item_id=$1 FOR UPDATE`, res.Item).Scan(&res.Quantity, &revision, &res.Opening)

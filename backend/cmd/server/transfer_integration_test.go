@@ -110,6 +110,7 @@ func TestTransferLifecycle(t *testing.T) {
 	cash.call(t, "POST", "sales/preview", fields{"sale_id": s["id"], "revision": 1, "items": items}, "", 200)
 	update := fields{"revision": 1, "items": items, "expected_total_idr": "850"}
 	updateKey := stockKey()
+	manager.call(t, "PUT", path+"/items", update, stockKey(), 403)
 	cash.call(t, "PUT", path+"/items", fields{"revision": 1, "items": []fields{reg, reg}, "expected_total_idr": "400"}, stockKey(), 422)
 	noToken := cash
 	noToken.csrf = ""
@@ -150,28 +151,17 @@ func TestTransferLifecycle(t *testing.T) {
 	recover(&cash, confirmKey, "SALE_CONFIRM_TRANSFER", "SUCCESS")
 	other.call(t, "GET", "sales/operation-results/"+confirmKey+"?operation=SALE_CONFIRM_TRANSFER", nil, "", 404)
 
-	cancel := fields{"revision": 3, "reason": "Barang kembali sebagian", "returned_stock": []fields{{"stock_item_id": black, "quantity": "31"}}}
+	cancel := fields{"revision": 3, "reason": "Barang kembali sebagian", "returned_stock": []fields{{"stock_item_id": black, "quantity": "10"}}}
 	cash.call(t, "POST", path+"/cancel-success", cancel, stockKey(), 403)
-	manager.call(t, "POST", path+"/cancel-success", cancel, stockKey(), 422)
-	state("93", "80", "70", 1, 0, 3)
-	cancel["returned_stock"] = []fields{{"stock_item_id": black, "quantity": "10"}}
-	cancelKey := stockKey()
-	manager.call(t, "POST", path+"/cancel-success", cancel, cancelKey, 200)
-	_, h := manager.call(t, "POST", path+"/cancel-success", cancel, cancelKey, 200)
-	if h.Get("Idempotency-Replayed") != "true" {
-		t.Fatal("reversal not replayed")
+	errResp, _ = manager.call(t, "POST", path+"/cancel-success", cancel, stockKey(), 409)
+	if errResp.Code != "SALE_NOT_CANCELLABLE" {
+		t.Fatal(errResp)
 	}
-	recover(&manager, cancelKey, "SALE_CANCEL_SUCCESS", "CANCELLED")
-	cash.call(t, "GET", "sales/operation-results/"+cancelKey+"?operation=SALE_CANCEL_SUCCESS", nil, "", 403)
 	final := detail(path)
-	if final["cancelled_at"] == nil || !reflect.DeepEqual(original["items"], final["items"]) || !reflect.DeepEqual(original["payment"], final["payment"]) {
-		t.Fatal("lost original confirmation or items")
+	if final["status"] != "SUCCESS" || final["cancelled_at"] != nil || !reflect.DeepEqual(original["items"], final["items"]) || !reflect.DeepEqual(original["payment"], final["payment"]) {
+		t.Fatal("confirmed transfer must remain intact")
 	}
-	returns := final["cancellation"].(map[string]any)["returned_stock"].([]any)
-	if len(returns) != 1 || returns[0].(map[string]any)["base_unit"] != "g" || returns[0].(map[string]any)["quantity"] != "10" {
-		t.Fatal(returns)
-	}
-	state("93", "80", "80", 1, 1, 4)
+	state("93", "80", "70", 1, 0, 3)
 
 	colors[1]["weight"] = "81"
 	pending, _ := makeTransfer([]fields{fresh, yarn}, "1160")
@@ -180,7 +170,7 @@ func TestTransferLifecycle(t *testing.T) {
 	if errResp.Code != "INSUFFICIENT_STOCK" || detail(pending)["status"] != "PENDING_CONFIRMATION" {
 		t.Fatal(errResp)
 	}
-	state("93", "80", "80", 1, 1, 4)
+	state("93", "80", "70", 1, 0, 3)
 	pendingKey := stockKey()
 	cash.call(t, "PUT", pending+"/items", fields{"revision": 1, "items": []fields{fresh}, "expected_total_idr": "150"}, stockKey(), 200)
 	cash.call(t, "POST", pending+"/cancel-pending-transfer", fields{"revision": 2}, pendingKey, 200)
@@ -189,7 +179,7 @@ func TestTransferLifecycle(t *testing.T) {
 	if p := detail(pending)["payment"].(map[string]any); p["bank_reference"] != nil || p["confirmed_by"] != nil {
 		t.Fatal(p)
 	}
-	state("93", "80", "80", 1, 1, 4)
+	state("93", "80", "70", 1, 0, 3)
 
 	paths := [2]string{}
 	for i := range paths {
@@ -222,14 +212,52 @@ func TestTransferLifecycle(t *testing.T) {
 	if win == "" || lose == "" {
 		t.Fatal("expected one committed reference")
 	}
-	manager.call(t, "POST", win+"/cancel-success", fields{"revision": 2, "reason": "Tidak ada barang kembali", "returned_stock": []fields{}}, stockKey(), 200)
+	errResp, _ = manager.call(t, "POST", win+"/cancel-success", fields{"revision": 2, "reason": "Tidak ada barang kembali", "returned_stock": []fields{}}, stockKey(), 409)
+	if errResp.Code != "SALE_NOT_CANCELLABLE" || detail(win)["status"] != "SUCCESS" {
+		t.Fatal(errResp)
+	}
 	errResp, _ = cash.call(t, "POST", lose+"/confirm-transfer", confirm, stockKey(), 409)
 	if errResp.Code != "BANK_REFERENCE_ALREADY_USED" || detail(lose)["status"] != "PENDING_CONFIRMATION" {
 		t.Fatal(errResp)
 	}
-	state("90", "80", "80", 2, 2, 5)
+	state("90", "80", "70", 2, 0, 4)
 	paid, _ := cash.call(t, "POST", "sales", fields{"method": "CASH", "expected_total_idr": "150", "items": []fields{fresh}}, stockKey(), 201)
 	cashPath := "sales/" + paid.object(t)["id"].(string)
-	manager.call(t, "POST", cashPath+"/cancel-success", fields{"revision": 1, "reason": "Kembali utuh", "returned_stock": []fields{{"stock_item_id": needle, "quantity": "3"}}}, stockKey(), 200)
-	state("90", "80", "80", 3, 3, 7)
+	errResp, _ = manager.call(t, "POST", cashPath+"/cancel-success", fields{"revision": 1, "reason": "Kembali utuh", "returned_stock": []fields{{"stock_item_id": needle, "quantity": "3"}}}, stockKey(), 409)
+	if errResp.Code != "SALE_NOT_CANCELLABLE" || detail(cashPath)["status"] != "SUCCESS" {
+		t.Fatal(errResp)
+	}
+	state("87", "80", "70", 3, 0, 5)
+
+	// Manager can confirm and cancel pending transfers, with own recovery results.
+	managerConfirmPath, _ := makeTransfer([]fields{fresh}, "150")
+	managerConfirm := fields{"revision": 1, "sender_name": "Rina", "bank_name": "BCA", "account_or_phone": "0012345678"}
+	managerConfirmKey := stockKey()
+	manager.call(t, "POST", managerConfirmPath+"/confirm-transfer", managerConfirm, managerConfirmKey, 200)
+	confirmed := detail(managerConfirmPath)
+	paymentDetails := confirmed["payment"].(map[string]any)
+	if confirmed["status"] != "SUCCESS" || paymentDetails["confirmer_name"] != "Owner" ||
+		paymentDetails["bank_name"] != "BCA" || paymentDetails["account_or_phone"] != "0012345678" || paymentDetails["bank_reference"] != nil {
+		t.Fatal(confirmed["payment"])
+	}
+	_, replayHeader := manager.call(t, "POST", managerConfirmPath+"/confirm-transfer", managerConfirm, managerConfirmKey, 200)
+	if replayHeader.Get("Idempotency-Replayed") != "true" {
+		t.Fatal("manager confirm replay expected")
+	}
+	recover(&manager, managerConfirmKey, "SALE_CONFIRM_TRANSFER", "SUCCESS")
+	state("84", "80", "70", 4, 0, 6)
+
+	managerCancelPath, _ := makeTransfer([]fields{fresh}, "150")
+	managerCancelKey := stockKey()
+	manager.call(t, "POST", managerCancelPath+"/cancel-pending-transfer", fields{"revision": 1, "reason": "Salah transfer"}, managerCancelKey, 200)
+	cancelled := detail(managerCancelPath)
+	if cancelled["status"] != "CANCELLED" || cancelled["cancellation"].(map[string]any)["canceller_name"] != "Owner" {
+		t.Fatal(cancelled["cancellation"])
+	}
+	_, replayHeader = manager.call(t, "POST", managerCancelPath+"/cancel-pending-transfer", fields{"revision": 1, "reason": "Salah transfer"}, managerCancelKey, 200)
+	if replayHeader.Get("Idempotency-Replayed") != "true" {
+		t.Fatal("manager cancel replay expected")
+	}
+	recover(&manager, managerCancelKey, "SALE_CANCEL_PENDING_TRANSFER", "CANCELLED")
+	state("84", "80", "70", 4, 0, 6)
 }

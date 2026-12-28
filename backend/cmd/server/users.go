@@ -42,12 +42,19 @@ func (a api) createUser(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
+	if _, err := manager(r.Context(), a.pool, r); err != nil {
+		return err
+	}
+	hash, err := in.Hash()
+	if err != nil {
+		return err
+	}
+	if err := in.PreparePIN(); err != nil {
+		return err
+	}
 	var u accounts.User
-	err := a.adminWrite(r, func(tx pgx.Tx, actor identity) error {
-		hash, err := in.Hash()
-		if err != nil {
-			return err
-		}
+	err = a.adminWrite(r, func(tx pgx.Tx, actor identity) error {
+		var err error
 		u, err = accounts.Create(r.Context(), tx, actor.ID, in, hash)
 		return err
 	})
@@ -62,16 +69,31 @@ func positiveID(s string) bool {
 	n, err := strconv.ParseInt(s, 10, 64)
 	return err == nil && n > 0 && strconv.FormatInt(n, 10) == s
 }
-func (a api) deactivateUser(w http.ResponseWriter, r *http.Request) error {
-	if r.ContentLength != 0 {
+func (a api) changeUser(w http.ResponseWriter, r *http.Request) error {
+	var profile accounts.Profile
+	action := "DEACTIVATE"
+	if r.Method == http.MethodPut {
+		action = "UPDATE"
+		if err := decode(w, r, &profile); err != nil {
+			return err
+		}
+		if _, err := manager(r.Context(), a.pool, r); err != nil {
+			return err
+		}
+		if err := profile.PrepareHashes(); err != nil {
+			return err
+		}
+	} else if hasRequestBody(r) {
 		return bad
+	} else if r.Method == http.MethodDelete {
+		action = "DELETE"
 	}
 	err := a.adminWrite(r, func(tx pgx.Tx, actor identity) error {
 		target := r.PathValue("user_id")
 		if !positiveID(target) {
 			return bad
 		}
-		err := accounts.Deactivate(r.Context(), tx, actor.ID, target)
+		err := accounts.Change(r.Context(), tx, actor.ID, target, action, profile, digest(rawToken(r)))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return &problem{404, "NOT_FOUND", "Akun tidak ditemukan."}
 		}
@@ -80,13 +102,16 @@ func (a api) deactivateUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if action == "UPDATE" && profile.RecoveryPIN != "" {
+		a.limiter.clearResetForUsername(profile.Username)
+	}
 	w.WriteHeader(204)
 	return nil
 }
 
 type userPage struct {
 	role, active string
-	limit        int
+	limit, page  int
 	after        string
 }
 
@@ -98,8 +123,8 @@ func (p userPage) cursor(id, token string) string {
 
 func parsePage(r *http.Request) (userPage, error) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	p := userPage{role: q.Get("role"), active: q.Get("active"), limit: 20, after: "0"}
-	if err != nil {
+	p := userPage{role: q.Get("role"), active: q.Get("active"), limit: 20, page: 1, after: "0"}
+	if err != nil || q.Has("cursor") && q.Has("page") {
 		return p, bad
 	}
 	for key, v := range q {
@@ -118,6 +143,11 @@ func parsePage(r *http.Request) (userPage, error) {
 		case "limit":
 			p.limit, err = strconv.Atoi(v[0])
 			if err != nil || p.limit < 1 || p.limit > 100 {
+				return p, bad
+			}
+		case "page":
+			p.page, err = strconv.Atoi(v[0])
+			if err != nil || p.page < 1 || p.page > 100000 {
 				return p, bad
 			}
 		case "cursor":
@@ -141,29 +171,48 @@ func (a api) users(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := a.pool.Query(r.Context(), `SELECT `+accounts.Columns+` FROM pos.app_users WHERE id>$1 AND ($2::text='' OR role=$2)
-		AND ($3::text='' OR is_active=NULLIF($3,'')::boolean) ORDER BY id LIMIT $4`, p.after, p.role, p.active, p.limit+1)
+	offset := 0
+	if p.page > 1 {
+		offset = (p.page - 1) * p.limit
+	}
+	rows, err := a.pool.Query(r.Context(), `SELECT `+accounts.Columns+`,count(*) OVER() FROM pos.app_users WHERE deleted_at IS NULL AND id>$1 AND ($2::text='' OR role=$2)
+		AND ($3::text='' OR is_active=NULLIF($3,'')::boolean) ORDER BY id LIMIT $4 OFFSET $5`, p.after, p.role, p.active, p.limit+1, offset)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	users := make([]accounts.User, 0, p.limit)
 	var next *string
+	var total int64
 	for rows.Next() {
 		if len(users) == p.limit {
 			cursor := p.cursor(users[p.limit-1].ID, rawToken(r))
 			next = &cursor
 			break
 		}
-		u, err := accounts.ReadUser(rows)
-		if err != nil {
+		var u accounts.User
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.Active, &u.HasRecoveryPIN, &u.CreatedAt, &total); err != nil {
 			return err
 		}
+		u.CreatedAt = u.CreatedAt.UTC()
 		users = append(users, u)
+	}
+	if len(users) == 0 && p.page > 1 {
+		// Window counts need at least one row, so count separately for empty deep pages.
+		if err := a.pool.QueryRow(r.Context(), `SELECT count(*) FROM pos.app_users WHERE deleted_at IS NULL AND id>$1 AND ($2::text='' OR role=$2)
+			AND ($3::text='' OR is_active=NULLIF($3,'')::boolean)`, p.after, p.role, p.active).Scan(&total); err != nil {
+			return err
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	respond(w, 200, map[string]any{"data": users, "pagination": map[string]any{"limit": p.limit, "next_cursor": next}})
+	totalPages := 0
+	if total > 0 {
+		totalPages = int((total + int64(p.limit) - 1) / int64(p.limit))
+	}
+	respond(w, 200, map[string]any{"data": users, "pagination": map[string]any{
+		"limit": p.limit, "page": p.page, "total": total, "total_pages": totalPages, "next_cursor": next,
+	}})
 	return nil
 }

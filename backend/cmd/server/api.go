@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +15,8 @@ import (
 type api struct {
 	pool             *pgxpool.Pool
 	origin, timezone string
+	limiter          *authLimiter
+	trustProxy       bool
 }
 type problem struct {
 	status       int
@@ -28,6 +31,7 @@ var (
 	csrfInvalid     = &problem{403, "CSRF_INVALID", "Origin atau token CSRF tidak sesuai sesi."}
 	unauthenticated = &problem{401, "UNAUTHENTICATED", "Sesi aktif diperlukan."}
 	forbidden       = &problem{403, "FORBIDDEN", "Operasi khusus Pengelola."}
+	rateLimited     = &problem{429, "RATE_LIMITED", "Terlalu banyak permintaan. Coba lagi dalam beberapa menit."}
 )
 
 type endpoint func(http.ResponseWriter, *http.Request) error
@@ -37,15 +41,18 @@ func (a api) register(mux *http.ServeMux) {
 		"GET /api/v1/auth/session":                a.session,
 		"POST /api/v1/auth/login":                 a.login,
 		"POST /api/v1/auth/logout":                a.logout,
+		"POST /api/v1/auth/reset-password":        a.resetPassword,
 		"GET /api/v1/users":                       a.users,
 		"POST /api/v1/users":                      a.createUser,
-		"POST /api/v1/users/{user_id}/deactivate": a.deactivateUser,
+		"POST /api/v1/users/{user_id}/deactivate": a.changeUser,
+		"PUT /api/v1/users/{user_id}":             a.changeUser,
+		"DELETE /api/v1/users/{user_id}":          a.changeUser,
 	}
 	a.catalogRoutes(routes)
 	for route, h := range routes {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
-			if r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				if r.Header.Get("Origin") != a.origin || checkCSRF(r) != nil {
 					writeProblem(w, csrfInvalid)
 					return
@@ -58,6 +65,7 @@ func (a api) register(mux *http.ServeMux) {
 	}
 }
 func writeProblem(w http.ResponseWriter, err error) {
+	id := rand.Text()
 	var p *problem
 	switch {
 	case errors.As(err, &p):
@@ -67,10 +75,14 @@ func writeProblem(w http.ResponseWriter, err error) {
 		p = &problem{409, "USERNAME_TAKEN", err.Error()}
 	case errors.Is(err, accounts.ErrLast):
 		p = &problem{409, "LAST_ACTIVE_MANAGER", err.Error()}
+	case errors.Is(err, accounts.ErrInvalidRecovery):
+		p = &problem{401, "INVALID_RECOVERY_PIN", err.Error()}
+	case errors.Is(err, accounts.ErrPINLocked):
+		p = &problem{429, "PIN_LOCKED", err.Error()}
 	default:
+		log.Printf("ERROR request_id=%s err=%v", id, err)
 		p = &problem{500, "INTERNAL_ERROR", "Operasi tidak dapat diselesaikan."}
 	}
-	id := rand.Text()
 	w.Header().Set("X-Request-Id", id)
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(p.status)

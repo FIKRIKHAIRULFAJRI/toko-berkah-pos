@@ -100,9 +100,11 @@ func textValue(value string, max int) (string, error) {
 }
 
 type confirmation struct {
-	Revision  int    `json:"revision"`
-	Sender    string `json:"sender_name"`
-	Reference string `json:"bank_reference"`
+	Revision       int    `json:"revision"`
+	Sender         string `json:"sender_name"`
+	Reference      string `json:"bank_reference"`
+	BankName       string `json:"bank_name"`
+	AccountOrPhone string `json:"account_or_phone"`
 }
 
 func confirmTransfer(r *catalogRequest, s saleResult, in confirmation) (*string, error) {
@@ -113,14 +115,26 @@ func confirmTransfer(r *catalogRequest, s saleResult, in confirmation) (*string,
 	if err != nil {
 		return nil, err
 	}
-	ref, err := textValue(in.Reference, 120)
-	if err != nil {
-		return nil, err
+	// Older clients confirm with a unique transfer reference instead of sender bank details.
+	if in.Reference != "" {
+		if in.BankName != "" || in.AccountOrPhone != "" {
+			return nil, invalid
+		}
+		if in.Reference, err = textValue(in.Reference, 120); err != nil {
+			return nil, err
+		}
+	} else {
+		if in.BankName, err = textValue(in.BankName, 160); err != nil {
+			return nil, err
+		}
+		if in.AccountOrPhone, err = textValue(in.AccountOrPhone, 120); err != nil {
+			return nil, err
+		}
 	}
 	ctx := r.Context()
-	// Claim the reference before stock locks; a later shortage also rolls this back.
-	_, err = r.tx.Exec(ctx, `UPDATE pos.sales SET status='SUCCESS',revision=revision+1,sender_name=$2,bank_reference=$3,
-		confirmed_by=$4,confirmer_name=$5,confirmed_at=statement_timestamp(),updated_at=statement_timestamp() WHERE id=$1`, s.ID, sender, ref, r.user.ID, r.user.DisplayName)
+	_, err = r.tx.Exec(ctx, `UPDATE pos.sales SET status='SUCCESS',revision=revision+1,sender_name=$2,bank_reference=nullif($3,''),
+		confirmed_by=$4,confirmer_name=$5,bank_name=nullif($6,''),account_or_phone=nullif($7,''),
+		confirmed_at=statement_timestamp(),updated_at=statement_timestamp() WHERE id=$1`, s.ID, sender, in.Reference, r.user.ID, r.user.DisplayName, in.BankName, in.AccountOrPhone)
 	if err != nil {
 		return nil, err
 	}
@@ -190,70 +204,9 @@ type successCancellation struct {
 	Returns  []stockReturn `json:"returned_stock"`
 }
 
-func cancelSuccess(r *catalogRequest, s saleResult, in successCancellation) (*string, error) {
+func cancelSuccess(_ *catalogRequest, s saleResult, in successCancellation) (*string, error) {
 	if err := canChange(s, in.Revision, "SUCCESS"); err != nil {
 		return nil, err
 	}
-	reason, err := textValue(in.Reason, 500)
-	if err != nil || in.Returns == nil {
-		return nil, invalid
-	}
-	seen := map[string]bool{}
-	for i := range in.Returns {
-		line := &in.Returns[i]
-		if !positiveID(line.Item) || seen[line.Item] || !normalizePositive(&line.Quantity) {
-			return nil, invalid
-		}
-		seen[line.Item] = true
-	}
-	ctx := r.Context()
-	// Join against original debits, not the current catalog. Lock valid returns
-	// in numeric ID order and reject the entire operation if any line is absent.
-	payload, err := json.Marshal(in.Returns)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.tx.Query(ctx, `SELECT b.stock_item_id::text,m.base_unit,x.quantity::text
-		FROM jsonb_to_recordset($2::jsonb) AS x(stock_item_id bigint,quantity numeric)
-		JOIN pos.stock_events e ON e.sale_id=$1 AND e.kind='SALE'
-		JOIN pos.stock_movements m ON m.event_id=e.id AND m.stock_item_id=x.stock_item_id AND x.quantity<=-m.delta
-		JOIN pos.stock_balances b ON b.stock_item_id=m.stock_item_id ORDER BY b.stock_item_id FOR UPDATE OF b`, s.ID, payload)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	type returnedItem struct{ id, base, quantity string }
-	var returned []returnedItem
-	for rows.Next() {
-		var item returnedItem
-		if err := rows.Scan(&item.id, &item.base, &item.quantity); err != nil {
-			return nil, err
-		}
-		returned = append(returned, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(returned) != len(in.Returns) {
-		return nil, invalid
-	}
-	if err := recordCancellation(r, s, &reason); err != nil {
-		return nil, err
-	}
-	var event string
-	err = r.tx.QueryRow(ctx, `INSERT INTO pos.stock_events(kind,sale_id,actor_id,reason) VALUES('SALE_REVERSAL',$1,$2,$3) RETURNING id::text`, s.ID, r.user.ID, reason).Scan(&event)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range returned {
-		_, err := r.tx.Exec(ctx, `WITH balance AS (
-			UPDATE pos.stock_balances SET quantity=quantity+$2::text::numeric,revision=revision+1,updated_at=statement_timestamp()
-			WHERE stock_item_id=$1 RETURNING stock_item_id,quantity)
-			INSERT INTO pos.stock_movements(event_id,stock_item_id,delta,balance_before,balance_after,base_unit)
-			SELECT $3,stock_item_id,$2::text::numeric,quantity-$2::text::numeric,quantity,$4 FROM balance`, item.id, item.quantity, event, item.base)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return &event, nil
+	return nil, &problem{409, "SALE_NOT_CANCELLABLE", "Transaksi yang sudah dikonfirmasi tidak dapat dibatalkan."}
 }

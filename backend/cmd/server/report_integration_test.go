@@ -222,7 +222,7 @@ func TestSalesReporting(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { book.Close() })
-		if !slices.Equal(book.GetSheetList(), []string{"Ringkasan", "Transaksi", "Rincian Barang", "Pembatalan"}) {
+		if !slices.Equal(book.GetSheetList(), []string{exportSheetName}) {
 			t.Fatal(book.GetSheetList())
 		}
 		for _, sheet := range book.GetSheetList() {
@@ -244,58 +244,55 @@ func TestSalesReporting(t *testing.T) {
 	}
 	for _, q := range []string{mon, tue} {
 		book := openBook(q)
-		if cell(book, "Ringkasan", "H2") != get(reports + "summary?" + q).object(t)["revenue_idr"] {
+		if cell(book, exportSheetName, "C8") != get(reports + "summary?" + q).object(t)["revenue_idr"] {
 			t.Fatal("Excel period revenue")
-		}
-		rows, _ := book.GetRows("Pembatalan")
-		if len(rows) != 1+len(get(reports+"cancellations?"+q).list(t)) {
-			t.Fatal("Excel cancellation period")
 		}
 	}
 	book := openBook(both + filter)
-	if cell(book, "Ringkasan", "H2") != summary["revenue_idr"] || cell(book, "Ringkasan", "G2") != "3" {
+	if cell(book, exportSheetName, "C8") != summary["revenue_idr"] || cell(book, exportSheetName, "B8") != "3" {
 		t.Fatal(summary)
 	}
-	rows, _ := book.GetRows("Transaksi")
-	if len(rows) != 1+len(transactions) {
-		t.Fatal("export truncated")
+	if cell(book, exportSheetName, "A14") != precise || cell(book, exportSheetName, "G14") != "1234567890.123456" ||
+		cell(book, exportSheetName, "I15") != "1234567890.123456" || cell(book, exportSheetName, "J14") != "1235" {
+		t.Fatal("precision row mismatch")
 	}
-	for i, tx := range transactions {
-		if rows[i+1][0] != tx["sale_number"] || rows[i+1][3] != tx["sender_name"] || cell(book, "Transaksi", fmt.Sprintf("E%d", i+2)) != tx["total_idr"] {
-			t.Fatal(rows[i+1], tx)
-		}
-	}
-	if cell(book, "Pembatalan", "A2") != cancellations[0]["sale_number"] || cell(book, "Pembatalan", "D2") != cancellations[0]["original_total_idr"] {
-		t.Fatal(cancellations)
-	}
-	details, _ := book.GetRows("Rincian Barang")
-	if len(details) != 5 || cell(book, "Rincian Barang", "A4") != precise || cell(book, "Rincian Barang", "C4") != "1234567890.123456" ||
-		cell(book, "Rincian Barang", "E5") != "1234567890.123456" || cell(book, "Rincian Barang", "F4") != "1235" {
-		t.Fatal(details)
-	}
-	row := 2
+	row := 12
 	for _, transaction := range transactions {
 		sale, _ := manager.call(t, "GET", "sales/"+transaction["id"].(string), nil, "", 200)
 		for _, raw := range sale.object(t)["items"].([]any) {
 			item := raw.(map[string]any)
-			expected := []any{transaction["sale_number"], item["product_name"], item["quantity"], item["unit_label"], item["unit_price_idr"], item["subtotal_idr"]}
+			expected := map[int]any{
+				1:  transaction["sale_number"],
+				3:  formatExportMethod(transaction["method"].(string)),
+				4:  transaction["sender_name"],
+				5:  transaction["confirmer_name"],
+				6:  item["product_name"],
+				7:  item["quantity"],
+				8:  item["unit_label"],
+				9:  item["unit_price_idr"],
+				10: item["subtotal_idr"],
+			}
 			for col, value := range expected {
-				axis, err := excelize.CoordinatesToCellName(col+1, row)
-				if err != nil || cell(book, "Rincian Barang", axis) != value {
-					t.Fatalf("item detail mismatch at %s: expected %v", axis, value)
+				axis, err := excelize.CoordinatesToCellName(col, row)
+				if err != nil || cell(book, exportSheetName, axis) != value {
+					t.Fatalf("item detail mismatch at %s: got %q expected %v", axis, cell(book, exportSheetName, axis), value)
 				}
 			}
 			row++
 		}
 	}
-	for _, c := range [][2]string{{"Ringkasan", "H2"}, {"Transaksi", "D2"}, {"Rincian Barang", "C4"}, {"Rincian Barang", "E5"}, {"Rincian Barang", "B4"}, {"Pembatalan", "E2"}} {
-		typ, _ := book.GetCellType(c[0], c[1])
-		formula, _ := book.GetCellFormula(c[0], c[1])
+	if cell(book, exportSheetName, fmt.Sprintf("A%d", row)) != "TOTAL OMZET KESELURUHAN" ||
+		cell(book, exportSheetName, fmt.Sprintf("J%d", row)) != summary["revenue_idr"] {
+		t.Fatalf("grand total mismatch at row %d", row)
+	}
+	for _, axis := range []string{"C8", "D12", "G14", "I15", "F14", fmt.Sprintf("J%d", row)} {
+		typ, _ := book.GetCellType(exportSheetName, axis)
+		formula, _ := book.GetCellFormula(exportSheetName, axis)
 		if typ != excelize.CellTypeSharedString || formula != "" {
-			t.Fatal(c, typ, formula)
+			t.Fatal(axis, typ, formula)
 		}
 	}
-	if typ, _ := book.GetCellType("Rincian Barang", "F4"); typ == excelize.CellTypeSharedString {
+	if typ, _ := book.GetCellType(exportSheetName, "J14"); typ == excelize.CellTypeSharedString {
 		t.Fatal("ordinary subtotal should be numeric")
 	}
 	loc, _ := time.LoadLocation("Asia/Jakarta")

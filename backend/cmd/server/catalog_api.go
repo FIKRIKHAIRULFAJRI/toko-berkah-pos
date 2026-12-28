@@ -15,10 +15,13 @@ import (
 )
 
 var (
-	notFound        = &problem{404, "NOT_FOUND", "Data tidak ditemukan."}
-	catalogConflict = &problem{409, "CATALOG_CONFLICT", "Konfigurasi katalog tidak kompatibel."}
-	unitLocked      = &problem{409, "STOCK_UNIT_LOCKED", "Satuan stok telah digunakan."}
-	decimalPattern  = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+	notFound         = &problem{404, "NOT_FOUND", "Data tidak ditemukan."}
+	catalogConflict  = &problem{409, "CATALOG_CONFLICT", "Konfigurasi katalog tidak kompatibel."}
+	productNameTaken = &problem{409, "PRODUCT_NAME_TAKEN", "Nama produk sudah digunakan oleh produk lain."}
+	productArchived  = &problem{409, "PRODUCT_ARCHIVED", "Produk sudah dihapus dari daftar dan tidak dapat diubah."}
+	unitLocked       = &problem{409, "STOCK_UNIT_LOCKED", "Satuan stok telah digunakan."}
+	saleUnitLimit    = &problem{409, "SALE_UNIT_LIMIT", "Produk hanya dapat memiliki satu metode penjualan."}
+	decimalPattern   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 )
 
 // API numbers use strings. Normalize without rounding or floating point.
@@ -74,6 +77,10 @@ func input(w http.ResponseWriter, r *http.Request, required, optional string) (f
 			}
 		case "kind":
 			if s != "THREAD" && s != "REGULAR" {
+				return nil, invalid
+			}
+		case "pricing_mode":
+			if s != "FIXED" && s != "MANUAL" && s != "WEIGHED" {
 				return nil, invalid
 			}
 		case "expected_stock_revision":
@@ -176,6 +183,15 @@ func (a api) catalogRoutes(routes map[string]endpoint) {
 			if export, ok := body.(*salesWorkbook); ok {
 				return export.respond(w)
 			}
+			if photo, ok := body.(productPhoto); ok {
+				if r.URL.Query().Get("v") != "" {
+					w.Header().Set("Cache-Control", "private, max-age=86400")
+				}
+				w.Header().Set("Content-Type", "image/jpeg")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				_, err := w.Write(photo)
+				return err
+			}
 			if req.replay {
 				w.Header().Set("Idempotency-Replayed", "true")
 			}
@@ -191,8 +207,11 @@ func (a api) catalogRoutes(routes map[string]endpoint) {
 	}
 	add("GET /api/v1/products", false, 200, listProducts)
 	add("GET /api/v1/products/{product}", false, 200, productDetail)
+	add("GET /api/v1/products/{product}/photo", false, 200, readProductPhoto)
+	add("PUT /api/v1/products/{product}/photo", true, 200, saveProductPhoto)
 	add("POST /api/v1/products", true, 201, saveProduct)
 	add("PATCH /api/v1/products/{product}", true, 200, saveProduct)
+	add("DELETE /api/v1/products/{product}", true, 200, deleteProduct)
 	add("POST /api/v1/products/{product}/sale-units", true, 201, saveUnit)
 	add("PATCH /api/v1/products/{product}/sale-units/{unit}", true, 200, saveUnit)
 	add("POST /api/v1/products/{product}/stock-items", true, 201, saveItem)
@@ -200,6 +219,7 @@ func (a api) catalogRoutes(routes map[string]endpoint) {
 	add("GET /api/v1/stock-items", true, 200, listStock)
 	add("GET /api/v1/stock-items/{item}", true, 200, stockDetail)
 	add("GET /api/v1/stock-items/{item}/movements", true, 200, listMovements)
+	add("GET /api/v1/stock-movements", true, 200, listMovements)
 	add("POST /api/v1/stock-items/{item}/opening", true, 200, stockWrite("OPENING"))
 	add("POST /api/v1/stock-items/{item}/receipts", true, 201, stockWrite("RECEIPT"))
 	add("POST /api/v1/stock-items/{item}/adjustments", true, 200, stockWrite("ADJUSTMENT"))
@@ -209,8 +229,8 @@ func (a api) catalogRoutes(routes map[string]endpoint) {
 	add("GET /api/v1/sales/{sale}", false, 200, saleDetail)
 	add("GET /api/v1/sales/operation-results/{key}", false, 200, operationResult)
 	add("PUT /api/v1/sales/{sale}/items", false, 200, cashierOnly(changeSale("SALE_UPDATE_ITEMS", correctTransfer)))
-	add("POST /api/v1/sales/{sale}/confirm-transfer", false, 200, cashierOnly(changeSale("SALE_CONFIRM_TRANSFER", confirmTransfer)))
-	add("POST /api/v1/sales/{sale}/cancel-pending-transfer", false, 200, cashierOnly(changeSale("SALE_CANCEL_PENDING_TRANSFER", cancelPending)))
+	add("POST /api/v1/sales/{sale}/confirm-transfer", false, 200, cashierOrManager(changeSale("SALE_CONFIRM_TRANSFER", confirmTransfer)))
+	add("POST /api/v1/sales/{sale}/cancel-pending-transfer", false, 200, cashierOrManager(changeSale("SALE_CANCEL_PENDING_TRANSFER", cancelPending)))
 	add("POST /api/v1/sales/{sale}/cancel-success", true, 200, changeSale("SALE_CANCEL_SUCCESS", cancelSuccess))
 	add("GET /api/v1/dashboard", false, 200, dashboard)
 	add("GET /api/v1/dashboard/out-of-stock", false, 200, dashboardOutOfStock)

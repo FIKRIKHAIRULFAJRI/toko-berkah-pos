@@ -170,6 +170,51 @@ func TestAccountLifecycle(t *testing.T) {
 	expect(status, 401, r, "UNAUTHENTICATED")
 	status, r, _ = request(owner, "POST", "users/"+ownerID+"/deactivate", origin, nil)
 	expect(status, 409, r, "LAST_ACTIVE_MANAGER")
+	profile := func(name, role string, active bool) map[string]any {
+		return map[string]any{"username": name, "display_name": "Nama baru", "role": role, "is_active": active}
+	}
+	denyLogin := func(name string) {
+		t.Helper()
+		status, r, c := request(session{}, "GET", "auth/session", origin, nil)
+		expect(status, 200, r, "")
+		anon, _ := parseSession(r, c)
+		status, r, _ = request(anon, "POST", "auth/login", origin, map[string]string{"username": name, "password": password})
+		expect(status, 401, r, "INVALID_CREDENTIALS")
+	}
+	denyLogin("cashier")
+	status, r, _ = request(owner, "DELETE", "users/"+ownerID, origin, nil)
+	expect(status, 409, r, "LAST_ACTIVE_MANAGER")
+	status, r, _ = request(owner, "PUT", "users/"+ownerID, origin, profile("owner", "CASHIER", true))
+	expect(status, 409, r, "LAST_ACTIVE_MANAGER")
+	target := "users/" + cashierID
+	status, r, _ = request(owner, "PUT", target, origin, profile("owner", "CASHIER", true))
+	expect(status, 409, r, "USERNAME_TAKEN")
+	status, r, _ = request(owner, "PUT", target, origin, profile("kasir", "CASHIER", true))
+	expect(status, 204, r, "")
+	status, r, _ = request(cashier, "GET", "users", origin, nil)
+	expect(status, 401, r, "UNAUTHENTICATED")
+	cashier, _ = login("kasir")
+	status, r, _ = request(cashier, "DELETE", target, origin, nil)
+	expect(status, 403, r, "FORBIDDEN")
+	status, r, _ = request(owner, "PUT", target, origin, profile("kasir", "CASHIER", false))
+	expect(status, 204, r, "")
+	denyLogin("kasir")
+	status, r, _ = request(owner, "PUT", target, origin, profile("kasir", "CASHIER", true))
+	expect(status, 204, r, "")
+	cashier, _ = login("kasir")
+	status, r, _ = request(owner, "DELETE", target, origin, nil)
+	expect(status, 204, r, "")
+	denyLogin("kasir")
+	status, r, _ = request(cashier, "GET", "users", origin, nil)
+	expect(status, 401, r, "UNAUTHENTICATED")
+	status, r, _ = request(owner, "PUT", target, origin, profile("kasir", "CASHIER", true))
+	expect(status, 404, r, "NOT_FOUND")
+	status, r, _ = request(owner, "GET", "users", origin, nil)
+	expect(status, 200, r, "")
+	var visible []accounts.User
+	if err := json.Unmarshal(r.Data, &visible); err != nil || len(visible) != 1 || visible[0].ID != ownerID {
+		t.Fatal("deleted account still visible", visible, err)
+	}
 	status, r, _ = request(owner, "POST", "users", origin, create("second", "MANAGER"))
 	expect(status, 201, r, "")
 	second, secondID := login("second")
@@ -209,10 +254,22 @@ func TestAccountLifecycle(t *testing.T) {
 	if statuses != [2]int{204, 409} {
 		t.Fatalf("simultaneous self-deactivations: %v", statuses)
 	}
-	var active, events, liveSessions int
+	var active, liveSessions int
+	var canReadEvents bool
 	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM pos.app_users WHERE is_active AND role='MANAGER'),
-		(SELECT count(*) FROM pos.account_events),(SELECT count(*) FROM pos.user_sessions WHERE revoked_at IS NULL)`).Scan(&active, &events, &liveSessions)
-	if err != nil || active != 1 || events != 5 || liveSessions != 1 {
-		t.Fatalf("final state: managers=%d events=%d sessions=%d err=%v", active, events, liveSessions, err)
+		(SELECT count(*) FROM pos.user_sessions WHERE revoked_at IS NULL),
+		has_table_privilege(current_user, 'pos.account_events', 'SELECT')`).Scan(&active, &liveSessions, &canReadEvents)
+	if err != nil || active != 1 || liveSessions != 1 {
+		t.Fatalf("final state: managers=%d sessions=%d err=%v", active, liveSessions, err)
+	}
+	// pos_runtime may only INSERT audit events, so the count is checked only
+	// when the test connects with a role that can read them.
+	if !canReadEvents {
+		t.Log("skipping account_events count: role cannot read audit events")
+		return
+	}
+	var events int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pos.account_events`).Scan(&events); err != nil || events != 9 {
+		t.Fatalf("account events: %d err=%v", events, err)
 	}
 }

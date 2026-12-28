@@ -24,7 +24,7 @@ func reportFilter(r *catalogRequest, paged bool) (salesFilter, catalogPage, erro
 	if err != nil {
 		return f, p, err
 	}
-	if !paged && (r.URL.Query().Has("limit") || r.URL.Query().Has("cursor")) {
+	if !paged && (r.URL.Query().Has("limit") || r.URL.Query().Has("cursor") || r.URL.Query().Has("page")) {
 		return f, p, bad
 	}
 	start, end, err := p.dateRange(r.zone)
@@ -93,9 +93,9 @@ func datedReport(r *catalogRequest, source string) (any, error) {
 		return nil, err
 	}
 	return p.read(r, `SELECT to_jsonb(d)-'sort_id'-'sort_time',
-		to_char(sort_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),sort_id::text FROM (`+source+`) d
+		to_char(sort_time AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),sort_id::text,count(*) OVER() FROM (`+source+`) d
 		WHERE ($5::text='' OR (sort_time,sort_id)<(nullif($5,'')::timestamptz,$6::bigint))
-		ORDER BY sort_time DESC,sort_id DESC LIMIT $7`, append(f.args(), p.key, p.id)...)
+		ORDER BY sort_time DESC,sort_id DESC LIMIT $7 OFFSET $8`, append(f.args(), p.key, p.id)...)
 }
 func reportTransactions(r *catalogRequest) (any, error)  { return datedReport(r, reportSalesRows) }
 func reportCancellations(r *catalogRequest) (any, error) { return datedReport(r, cancellationRows) }
@@ -105,12 +105,12 @@ func reportProducts(r *catalogRequest) (any, error) {
 		return nil, err
 	}
 	return p.read(r, `WITH selected AS (SELECT s.id,s.confirmed_at`+successful+`), grouped AS (
-		SELECT DISTINCT ON(i.product_id,i.sale_unit_label) i.product_id,i.product_name,i.product_kind AS kind,i.sale_unit_label AS unit_label,
+		SELECT DISTINCT ON(i.product_id,i.sale_unit_label) i.product_id,i.product_name,i.product_kind AS kind,p.pricing_mode,i.sale_unit_label AS unit_label,
 			trim_scale(sum(i.quantity_sold) OVER product_unit)::text AS quantity,(sum(i.subtotal_idr) OVER product_unit)::text AS revenue_idr
-		FROM selected s JOIN pos.sale_items i ON i.sale_id=s.id
+		FROM selected s JOIN pos.sale_items i ON i.sale_id=s.id JOIN pos.products p ON p.id=i.product_id
 		WHERE (i.product_id,i.sale_unit_label)>($5::bigint,$6::text)
 		WINDOW product_unit AS (PARTITION BY i.product_id,i.sale_unit_label)
 		ORDER BY i.product_id,i.sale_unit_label,s.confirmed_at DESC,s.id DESC,i.line_no DESC
-	) SELECT to_jsonb(g)||jsonb_build_object('product_id',product_id::text),unit_label,product_id::text
-	FROM grouped g ORDER BY product_id,unit_label LIMIT $7`, append(f.args(), p.id, p.key)...)
+	) SELECT to_jsonb(g)||jsonb_build_object('product_id',product_id::text),unit_label,product_id::text,count(*) OVER()
+	FROM grouped g ORDER BY product_id,unit_label LIMIT $7 OFFSET $8`, append(f.args(), p.id, p.key)...)
 }

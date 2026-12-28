@@ -114,9 +114,9 @@ func insertLines(r *catalogRequest, sale string, lines []saleLine) error {
 	ctx := r.Context()
 	for _, line := range lines {
 		var lineID string
-		err := r.tx.QueryRow(ctx, `INSERT INTO pos.sale_items(sale_id,line_no,product_kind,product_id,product_name,sale_unit_id,sale_unit_label,quantity_sold,unit_price,subtotal_idr)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9::text::numeric,$10) RETURNING id::text`,
-			sale, line.No, line.Kind, line.Product, line.Name, line.Unit, line.Label, line.Quantity, line.Price, line.Subtotal).Scan(&lineID)
+		err := r.tx.QueryRow(ctx, `INSERT INTO pos.sale_items(sale_id,line_no,product_kind,product_id,product_name,sale_unit_id,sale_unit_label,quantity_sold,unit_price,subtotal_idr,weighed_kg)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9::text::numeric,$10,$11::text::numeric) RETURNING id::text`,
+			sale, line.No, line.Kind, line.Product, line.Name, line.Unit, line.Label, line.Quantity, line.Price, line.Subtotal, line.WeighedKg).Scan(&lineID)
 		if err != nil {
 			return err
 		}
