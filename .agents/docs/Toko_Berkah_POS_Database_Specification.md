@@ -45,7 +45,7 @@ erDiagram
     APP_USERS ||--o{ IDEMPOTENCY_RECORDS : mengirim
 ```
 
-Produk reguler mempunyai satu identitas stok dan satu atau beberapa pilihan satuan jual. Produk benang memiliki identitas stok per warna dan tidak memakai pilihan satuan jual reguler. Satu baris penjualan benang dapat memiliki beberapa rincian stok warna. Satu event persediaan menghasilkan paling banyak satu baris mutasi per identitas stok. Event pembatalan boleh tanpa mutasi jika barang belum kembali.
+Produk reguler mempunyai satu identitas stok dan tepat satu metode penjualan. Produk benang memiliki identitas stok per warna dan tidak memakai metode penjualan reguler. Data lama yang masih memiliki lebih dari satu metode dipertahankan, tetapi penambahan metode baru ditolak API. Satu baris penjualan benang dapat memiliki beberapa rincian stok warna. Satu event persediaan menghasilkan paling banyak satu baris mutasi per identitas stok. Event pembatalan boleh tanpa mutasi jika barang belum kembali.
 
 ## 3. Kamus data
 
@@ -58,9 +58,9 @@ Produk reguler mempunyai satu identitas stok dan satu atau beberapa pilihan satu
 
 Sebelum autentikasi, `anonymous_sessions` menyimpan `token_digest bytea` 32 byte sebagai PK dan `expires_at timestamptz` berindeks. Tidak ada FK ke akun. Saat login, penghapusan sesi anonim dan insert `user_sessions` di-commit bersama. Sesi anonim kedaluwarsa dibersihkan saat penerbitan sesi anonim baru.
 
-Tambahkan tabel `account_events` dengan `id` PK, `action varchar(24)` bernilai BOOTSTRAP, CREATE, atau DEACTIVATE, `actor_id` dan `target_user_id` FK, serta `occurred_at timestamptz`. Untuk BOOTSTRAP, pelaku dan target adalah akun pertama yang baru dibuat. Jangan simpan kredensial pada event.
+Tambahkan tabel `account_events` dengan `id` PK, `action varchar(24)` bernilai BOOTSTRAP, CREATE, UPDATE, ACTIVATE, DEACTIVATE, atau DELETE, `actor_id` dan `target_user_id` FK, serta `occurred_at timestamptz`. Untuk BOOTSTRAP, pelaku dan target adalah akun pertama yang baru dibuat. Jangan simpan kredensial pada event.
 
-Serialisasikan bootstrap dan perubahan akun dengan satu kunci advisory PostgreSQL tingkat transaksi yang khusus untuk administrasi akun. Bootstrap hanya berjalan jika belum ada akun. Pembuatan mencatat event dalam transaksi yang sama. Penonaktifan memeriksa jumlah Pengelola aktif saat memegang kunci. Jika target merupakan Pengelola aktif terakhir, tolak operasi. Bila diizinkan, ubah status akun, cabut sesi aktif, dan tulis event dalam satu commit. Pengulangan penonaktifan akun yang sudah nonaktif tidak menulis event kedua.
+Serialisasikan bootstrap dan perubahan akun dengan satu kunci advisory PostgreSQL tingkat transaksi yang khusus untuk administrasi akun. Akun yang dihapus ditandai `deleted_at`, wajib nonaktif, dan tetap menyimpan identitas unik untuk riwayat. Bootstrap hanya berjalan jika belum ada akun. Pembuatan mencatat event dalam transaksi yang sama. Penonaktifan memeriksa jumlah Pengelola aktif saat memegang kunci. Jika target merupakan Pengelola aktif terakhir, tolak operasi. Bila diizinkan, ubah status akun, cabut sesi aktif, dan tulis event dalam satu commit. Pengulangan penonaktifan akun yang sudah nonaktif tidak menulis event kedua.
 
 Pelaku bisnis disimpan melalui FK ke akun. Nama pelaku historis untuk laporan konfirmasi dan pembatalan juga disalin saat peristiwa terjadi.
 
@@ -68,12 +68,15 @@ Pelaku bisnis disimpan melalui FK ke akun. Nama pelaku historis untuk laporan ko
 
 | Tabel | Kolom dan aturan |
 |---|---|
-| `products` | `id` PK, `kind varchar(12)` dengan nilai REGULAR atau THREAD, `name varchar(160)`, `is_active boolean default true`, `created_at`, `updated_at`. UNIQUE `(id, kind)` untuk FK komposit. Jenis tidak berubah setelah konfigurasi stok atau penjualan dibuat. |
+| `products` | `id` PK, `kind varchar(12)` dengan nilai REGULAR atau THREAD, `name varchar(160)`, `is_active boolean default true`, `archived_at timestamptz` opsional, `created_at`, `updated_at`. UNIQUE `(id, kind)` untuk FK komposit. Jenis tidak berubah setelah konfigurasi stok atau penjualan dibuat. Produk dengan riwayat stok/transaksi yang dihapus dari daftar diisi `archived_at` dan `is_active=false`; barisnya dipertahankan agar referensi historis tetap utuh. Indeks nama aktif parsial memakai `(lower(name), id) WHERE archived_at IS NULL`. |
+| `product_photos` | `product_id` PK dan FK ke `products` dengan `ON DELETE CASCADE`, `jpeg bytea` 1–1.048.576 byte, `revision bigint default 1`. Menyimpan satu foto JPEG per produk; revisi dipakai untuk cache-busting URL. Foto ikut terhapus saat produk dihapus permanen dan tidak menyimpan riwayat transaksi. |
 | `product_sale_units` | `id` PK, `product_id` FK komposit dengan `product_kind` yang wajib REGULAR, `label LABEL`, `label_key LABEL`, `price UNIT_PRICE`, `stock_factor FACTOR`, `is_active boolean default true`, `created_at`, `updated_at`. UNIQUE `(product_id, label_key)` dan `(id, product_id)`. |
 | `stock_items` | `id` PK, `product_id` dan `product_kind` FK komposit ke produk, `color_name LABEL` dan `color_key LABEL` opsional untuk reguler dan wajib untuk benang, `base_unit LABEL`, `is_active boolean default true`, `created_at`, `updated_at`. UNIQUE `(id, product_id)`. Indeks UNIQUE parsial `(product_id)` untuk REGULAR dan `(product_id, color_key)` untuk THREAD. |
 | `stock_balances` | `stock_item_id` sekaligus PK dan FK, `quantity QTY default 0 CHECK quantity >= 0`, `revision bigint default 0 CHECK revision >= 0`, `opening_set_at timestamptz` opsional, `opening_set_by` FK opsional, `updated_at`. Buat bersama identitas stok dalam satu transaksi. |
 
 Normalisasi kunci label dan warna menggunakan trim serta lowercase. Sistem tidak menyamakan alias satuan. Admin memasukkan faktor untuk satuan penjualan reguler; faktor untuk satuan yang sama dengan stok harus 1. Penguncian satuan stok utama berlaku setelah ada mutasi pertama atau penggunaan dalam transaksi tersimpan, termasuk Transfer yang menunggu. Penambahan cakupan penguncian ini menjaga snapshot konversi menunggu tetap sebanding dengan saldo saat dikonfirmasi. Pemeriksaan perubahan satuan dan penyimpanan referensi stok mengunci baris saldo yang sama agar keduanya tidak berlomba.
+
+Arsip hanya dilakukan untuk produk yang seluruh saldo stoknya nol dan pernah mempunyai riwayat mutasi atau transaksi. Produk tanpa riwayat dan bersaldo nol dihapus permanen. Produk berarsip tidak boleh diubah konfigurasi maupun ditulisi stoknya, tidak tampil pada daftar katalog, stok, kasir, dan Dashboard, tetapi detail serta riwayatnya tetap dapat dibaca Pengelola. Keunikan nama produk hanya berlaku di antara produk dengan `archived_at IS NULL`, sehingga produk baru boleh memakai nama yang sama dengan ID baru dan tidak mencampur riwayat.
 
 ### 3.3 Penjualan dan pembatalan
 
@@ -114,13 +117,15 @@ Gunakan CHECK untuk aturan satu baris. Aturan yang menjumlahkan atau membandingk
 
 ### Izin runtime katalog dan persediaan
 
-Setelah migrasi `001_accounts.sql` sampai `006_reporting_indexes.sql`, pemilik skema menjalankan `backend/migrations/grant_runtime.sql`. `pos_runtime` memerlukan `USAGE` pada skema `pos`, `SELECT` dan `INSERT` pada tabel katalog/persediaan, serta `UPDATE` hanya pada kolom konfigurasi katalog, perubahan saldo/revisi/penetapan awal, dan hasil klaim idempotensi. Event dan mutasi stok hanya dapat dibaca dan ditambahkan. Tidak diperlukan `DELETE` pada tabel Tahap 3, hak DDL, atau kepemilikan tabel.
+Setelah migrasi `001_accounts.sql` sampai `010_product_photos.sql`, pemilik skema (`pos_owner`, melalui `SET ROLE pos_owner` dari login administrator PostgreSQL) menjalankan `backend/migrations/grant_runtime.sql`. `pos_runtime` memerlukan `USAGE` pada skema `pos`, `SELECT` dan `INSERT` pada tabel katalog/persediaan (`product_photos` juga memerlukan `UPDATE`), serta `UPDATE` hanya pada kolom konfigurasi katalog (termasuk `archived_at`), perubahan saldo/revisi/penetapan awal, dan hasil klaim idempotensi. Event dan mutasi stok hanya dapat dibaca dan ditambahkan. Tidak diperlukan `DELETE` pada tabel Tahap 3, hak DDL, atau kepemilikan tabel.
 
 Migrasi 003 menambah penjualan Cash reguler, snapshot item dan rincian stok, serta FK penjualan pada event dan hasil idempotensi. Saat mengganti satuan utama, periksa mutasi dan referensi penjualan di bawah kunci saldo yang sama. Runtime hanya membaca dan menambah data ketiga tabel penjualan; `USAGE` pada `pos.sales_id_seq` diperlukan untuk alokasi nomor `TB-<id>`.
 
 Migrasi `004_thread_cash_sales.sql` memperluas tabel yang sama untuk CASH benang: `sale_unit_id` tetap wajib untuk REGULAR dan harus null untuk THREAD. Tiap rincian stok menyimpan snapshot `color_name` pada penjualan benang. Hak `SELECT` dan `INSERT` tingkat tabel dari migrasi sebelumnya sudah cukup untuk `pos_runtime`.
 
 Migrasi 005 menambah status Transfer, referensi bank unik, catatan pembatalan dan event `SALE_REVERSAL`. Runtime mendapat `UPDATE` pada kolom transisi, pembayaran, dan total di `sales`; `DELETE` pada dua tabel rincian untuk mengganti item setelah layanan mengunci dan memvalidasi Transfer menunggu; serta `SELECT, INSERT` pada `sale_cancellations`. Pengembalian fisik dibaca dari mutasi event pembalikan, terpisah dari debit penjualan asli.
+
+Migrasi 007 menambah tabel `replaced_sale_products` untuk mengingat produk yang terdampak koreksi transaksi dan mengizinkan penghapusan terbatas produk yang belum pernah dipakai. Migrasi 008 menambah kolom `archived_at` pada `products` beserta indeks nama aktif parsial; runtime mendapat `UPDATE` pada kolom `archived_at`. Produk yang memiliki riwayat tidak dihapus permanen melainkan diarsipkan dengan mengisi `archived_at`.
 
 ## 5. Protokol perubahan data dan konkurensi
 

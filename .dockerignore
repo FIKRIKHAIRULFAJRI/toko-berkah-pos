@@ -1,0 +1,16 @@
+.git
+.gitignore
+.agents
+.vscode
+.idea
+*.log
+*.exe
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
+frontend/node_modules
+frontend/dist
+frontend/.vite

@@ -11,17 +11,17 @@ Toko Berkah membutuhkan sistem untuk mencatat transaksi, menghitung total belanj
 | Pengguna | Kebutuhan |
 |---|---|
 | Kasir | Memilih barang, memasukkan jumlah atau hasil timbang, memeriksa total, dan menyimpan transaksi. |
-| Pemilik atau pengelola | Melihat transaksi, omzet, dan rincian barang terjual untuk periode yang dipilih. |
+| Pemilik atau pengelola | Melihat transaksi, omzet, dan rincian barang terjual untuk periode yang dipilih, serta mengonfirmasi atau membatalkan Transfer yang menunggu konfirmasi. |
 
 ## 2. Ruang lingkup MVP
 
 Aplikasi dibangun dari awal. Toko mencatat master produk dan saldo stok awal di aplikasi baru. Pemindahan data dari sistem sebelumnya berada di luar cakupan proyek.
 
 - Dashboard menjadi halaman pertama setelah login untuk kasir dan pengelola.
-- Data produk minimal mencakup nama dan jenis penjualan. Satu produk reguler dapat memiliki beberapa pilihan satuan jual dengan harga masing-masing.
+- Data produk minimal mencakup nama dan jenis penjualan. Setiap produk reguler memiliki satu metode penjualan dengan harga dan faktor konversi stok.
 - Kasir dapat mencatat barang reguler dan benang kiloan dalam transaksi yang sama.
 - Sistem menyimpan riwayat transaksi beserta rincian barang, jumlah atau berat, harga, dan subtotal.
-- Pembayaran menggunakan satu metode per transaksi, yaitu Cash atau Transfer. Transfer ke rekening pribadi tujuan diverifikasi secara manual oleh kasir.
+- Pembayaran menggunakan satu metode per transaksi, yaitu Cash atau Transfer. Transfer ke rekening pribadi tujuan diverifikasi secara manual oleh kasir atau pengelola.
 - Laporan penjualan menampilkan ringkasan periode dan rincian transaksi.
 - Pengelola dapat menetapkan stok awal, mencatat stok masuk, melakukan penyesuaian dengan alasan, dan melihat saldo serta riwayat mutasi. Stok benang dicatat per warna.
 - Pengelola dapat mengekspor laporan penjualan ke Excel (.xlsx).
@@ -46,45 +46,45 @@ Aplikasi dibangun dari awal. Toko mencatat master produk dan saldo stok awal di 
 ### 3.3 Penyelesaian transaksi
 
 1. Kasir memeriksa item dan total, lalu memilih Cash atau Transfer.
-2. Untuk Cash, kasir mengonfirmasi setelah menerima uang tunai. Untuk Transfer, kasir menyimpan transaksi dengan status **Menunggu Konfirmasi**. Pelanggan mentransfer langsung ke rekening pribadi tujuan. Kasir memeriksa bahwa dana sudah masuk sesuai total tagihan, mengetik nama pengirim dan menyalin nomor referensi unik dana masuk sesuai mutasi rekening, lalu mengonfirmasi pembayaran.
+2. Untuk Cash, kasir mengonfirmasi setelah menerima uang tunai. Untuk Transfer, kasir menyimpan transaksi dengan status **Menunggu Konfirmasi**. Pelanggan mentransfer langsung ke rekening pribadi tujuan. Kasir atau pengelola memeriksa bahwa dana sudah masuk sesuai total tagihan, mengetik nama pengirim dan menyalin nomor referensi unik dana masuk sesuai mutasi rekening, lalu mengonfirmasi pembayaran.
 3. Saat konfirmasi, sistem memeriksa stok. Jika cukup, status menjadi **Berhasil** dan pengurangan stok tersimpan dalam satu operasi. Jika stok kurang, sistem menampilkan penyebabnya dan transaksi Transfer tetap menunggu konfirmasi.
-4. Kasir dapat membuka transaksi Transfer yang menunggu di riwayat, mengoreksi rincian penjualannya, atau membatalkan seluruh transaksi. Transaksi yang dikoreksi tetap Menunggu Konfirmasi dan diperiksa berdasarkan total terbaru. Transaksi yang dibatalkan berubah menjadi Dibatalkan. Laporan penjualan menghitung transaksi berstatus Berhasil. Pengiriman ulang penyimpanan atau konfirmasi yang sama menghasilkan satu transaksi dan satu pengurangan stok.
+4. Kasir dapat membuka transaksi Transfer yang menunggu di riwayat, mengoreksi rincian penjualannya, atau membatalkan seluruh transaksi. Pengelola dapat membuka transaksi Transfer yang menunggu dan membatalkan seluruh transaksi tanpa mengubah rincian item. Transaksi yang dikoreksi tetap Menunggu Konfirmasi dan diperiksa berdasarkan total terbaru. Transaksi yang dibatalkan berubah menjadi Dibatalkan. Laporan penjualan menghitung transaksi berstatus Berhasil. Pengiriman ulang penyimpanan atau konfirmasi yang sama menghasilkan satu transaksi dan satu pengurangan stok.
 
 ### 3.4 Koreksi pembayaran dan pembatalan
 
-- Jika dana Transfer sudah masuk tetapi stok kurang saat konfirmasi, transaksi tetap Menunggu Konfirmasi. Kasir dapat menyesuaikan pesanan dan mencocokkan kembali pembayaran dengan total terbaru. Jika ada selisih, kasir menyelesaikannya secara manual sebelum mengonfirmasi. Kasir juga dapat membatalkan transaksi dan menangani pengembalian dana secara manual.
-- Jika transaksi sudah Berhasil, pengelola dapat membatalkan seluruh transaksi dengan alasan wajib. Sistem mempertahankan rincian transaksi asli. Bila perlu, kasir membuat transaksi baru dengan data yang benar.
+- Jika dana Transfer sudah masuk tetapi stok kurang saat konfirmasi, transaksi tetap Menunggu Konfirmasi. Kasir dapat menyesuaikan pesanan dan mencocokkan kembali pembayaran dengan total terbaru. Jika ada selisih, kasir menyelesaikannya secara manual sebelum mengonfirmasi. Kasir atau pengelola juga dapat membatalkan transaksi yang menunggu dan menangani pengembalian dana secara manual.
+- Jika transaksi Transfer sudah Berhasil, pengelola dapat membatalkan seluruh transaksi dengan alasan wajib. Sistem mempertahankan rincian transaksi asli. Bila perlu, kasir membuat transaksi baru dengan data yang benar. Transaksi Tunai yang sudah Berhasil tidak dapat dibatalkan.
 
 ## 4. Kebutuhan fungsional
 
 | ID | Kebutuhan |
 |---|---|
-| FR-01 | Pengelola dapat mencatat produk, menentukan jenis penjualan, dan mengatur satu atau beberapa pilihan satuan jual beserta harga masing-masing untuk produk reguler. |
-| FR-02 | Kasir dapat mencari produk, memilih satuan jual yang tersedia untuk produk tersebut, melihat harga satuannya, dan memasukkan kuantitas. |
+| FR-01 | Pengelola dapat mencatat produk, menentukan jenis penjualan, dan mengatur tepat satu metode penjualan beserta harga dan faktor konversi stoknya untuk produk reguler. |
+| FR-02 | Kasir dapat mencari produk, menggunakan metode penjualan produk tersebut, melihat harga satuannya, dan memasukkan kuantitas. |
 | FR-03 | Kasir mengetik nominal harga acuan dan satuan berat di form penambahan setiap item benang kiloan. Satuan menggunakan satu kolom teks bebas yang wajib diisi. |
 | FR-04 | Kasir memilih warna dari data stok benang dan mengetik berat setiap warna setelah menimbang. Form menggunakan satuan yang sudah diketik untuk seluruh rincian warna dan menampilkan total berat. |
 | FR-05 | Sistem menghitung subtotal dan total transaksi. Kasir dapat memperbarui masukan atau menghapus item sebelum transaksi disimpan. |
 | FR-06 | Sistem menyimpan nomor dan waktu transaksi, rincian item, harga yang berlaku pada transaksi, subtotal, dan total. Untuk item reguler, sistem menyimpan kuantitas, satuan jual terpilih, dan harga satuan saat transaksi. Untuk item timbang, sistem menyimpan angka berat, satuan yang diketik, dan nominal harga acuan per satuan tersebut beserta rincian warna dan beratnya. |
-| FR-07 | Kasir atau pengelola dapat membuka riwayat dan detail transaksi berdasarkan nomor transaksi atau tanggal. |
+| FR-07 | Kasir atau pengelola dapat membuka riwayat dan detail transaksi sebagai pop-up struk terlebih dahulu tanpa meninggalkan halaman asal, serta menyaring riwayat berdasarkan tanggal, metode, dan status. |
 | FR-08 | Pengelola dapat memfilter laporan berdasarkan rentang tanggal dan melihat total penjualan, jumlah transaksi, dan daftar transaksi yang dapat dibuka hingga rincian item. |
 | FR-09 | Laporan dapat merangkum penjualan per produk. Kuantitas barang reguler dikelompokkan per satuan jual. Rekap menjumlahkan berat benang per produk dan per teks satuan yang sama. Nilai penjualan tetap dapat dijumlahkan dalam rupiah. |
 | FR-10 | Pengelola dapat mengatur satuan stok utama dan faktor konversi satuan jual per produk reguler, serta mencatat stok awal satu kali, termasuk ketika nilainya nol, mencatat stok masuk, dan mencatat penyesuaian dengan alasan. Jika saldo berubah sejak penghitungan fisik dimulai, hasil hitung harus diperiksa ulang sebelum penyesuaian disimpan. |
 | FR-11 | Pengelola dapat mencatat saldo dan melihat riwayat mutasi per produk reguler atau per warna benang. Mutasi penjualan terhubung dengan nomor transaksi. |
 | FR-12 | Saat transaksi berubah menjadi Berhasil, sistem otomatis mengurangi stok reguler sesuai jumlah dalam satuan stok utama dan stok benang sesuai berat tiap warna. |
-| FR-13 | Kasir dapat memilih Cash atau Transfer dan mengonfirmasi penerimaan pembayaran. Transaksi Transfer yang telah disimpan dapat dibuka kembali dari status Menunggu Konfirmasi. |
+| FR-13 | Kasir dapat memilih Cash atau Transfer. Kasir atau pengelola dapat mengonfirmasi penerimaan pembayaran Transfer. Transaksi Transfer yang telah disimpan dapat dibuka kembali dari status Menunggu Konfirmasi. |
 | FR-14 | Sistem mencatat metode dan status pembayaran pada transaksi. Saat dikonfirmasi, sistem mencatat kasir yang mengonfirmasi dan waktu konfirmasi. |
-| FR-15 | Kasir dapat mengoreksi rincian penjualan atau membatalkan seluruh transaksi Transfer saat statusnya Menunggu Konfirmasi. Sistem menghitung ulang subtotal dan total setelah koreksi. |
-| FR-16 | Kasir wajib mengisi nama pengirim dan nomor referensi dana masuk sebelum mengonfirmasi Transfer. Satu referensi hanya dapat dipakai untuk satu transaksi yang pernah berhasil dikonfirmasi, termasuk jika transaksi itu kemudian dibatalkan. Nama pengirim tampil pada detail dan laporan; referensi dapat diperiksa pada detail transaksi. |
+| FR-15 | Kasir dapat mengoreksi rincian penjualan pada transaksi Transfer saat statusnya Menunggu Konfirmasi, dan sistem menghitung ulang subtotal dan total setelah koreksi. Kasir atau pengelola dapat membatalkan seluruh transaksi Transfer saat statusnya Menunggu Konfirmasi. |
+| FR-16 | Kasir atau pengelola wajib mengisi nama pengirim dan nomor referensi dana masuk sebelum mengonfirmasi Transfer. Satu referensi hanya dapat dipakai untuk satu transaksi yang pernah berhasil dikonfirmasi, termasuk jika transaksi itu kemudian dibatalkan. Nama pengirim tampil pada antrean, detail, dan laporan; referensi dapat diperiksa pada detail transaksi. |
 | FR-17 | Pengelola dapat memfilter laporan berdasarkan rentang tanggal dan metode pembayaran, mencari nama pengirim untuk transaksi Transfer, dan mengekspor hasil filter ke Excel (.xlsx). |
 | FR-18 | Setelah login berhasil, sistem menampilkan Dashboard sesuai peran pengguna. |
 | FR-19 | Kasir dapat melihat ringkasan omzet Cash dan Transfer hari ini, daftar transfer yang masih menunggu, transaksi terbaru, dan stok habis. |
-| FR-20 | Pengelola dapat melihat ringkasan penjualan menurut periode, grafik tren, dan membuka laporan dari Dashboard. |
-| FR-21 | Pengelola dapat membatalkan seluruh transaksi Berhasil dengan mencatat alasan serta jumlah atau berat barang yang secara fisik masih ada di toko atau sudah dikembalikan. Sistem mencatat pelaku, waktu, dan mutasi pengembalian stok jika ada. |
-| FR-22 | Pengelola dapat melihat catatan pembatalan transaksi yang sebelumnya Berhasil pada laporan dan ekspor Excel, termasuk nomor transaksi asli, waktu pembatalan, alasan, dan nominal asli. |
+| FR-20 | Pengelola dapat melihat ringkasan penjualan hari ini, grafik tren tujuh hari, dan membuka laporan untuk periode lain dari Dashboard. |
+| FR-21 | Pengelola dapat membatalkan seluruh transaksi Transfer Berhasil dengan mencatat alasan serta jumlah atau berat barang yang secara fisik masih ada di toko atau sudah dikembalikan. Sistem mencatat pelaku, waktu, dan mutasi pengembalian stok jika ada. Transaksi Tunai yang sudah Berhasil tidak dapat dibatalkan. |
+| FR-22 | Pengelola dapat melihat catatan pembatalan transaksi Transfer yang sebelumnya Berhasil pada laporan dan ekspor Excel, termasuk nomor transaksi asli, waktu pembatalan, alasan, dan nominal asli. |
 
 ## 5. Aturan bisnis
 
-- Harga barang reguler ditetapkan per pilihan satuan jual pada produk yang sama. Subtotal menggunakan harga satuan terpilih. Contoh harga untuk satu produk jarum adalah Rp1.000/pcs, Rp10.000/pak, dan Rp11.000/lusin.
+- Harga barang reguler ditetapkan pada satu metode penjualan produk. Subtotal menggunakan harga metode tersebut. Contoh, produk jarum dijual Rp11.000/lusin dengan faktor 12 pcs.
 
 - Item benang kiloan yang berisi beberapa warna menggunakan satu harga acuan, satu satuan, dan satu total berat. Riwayat dan laporan menampilkan item gabungan sesuai transaksi. Rincian berat per warna tercatat pada item untuk pengurangan stok.
 
@@ -97,7 +97,7 @@ Aplikasi dibangun dari awal. Toko mencatat master produk dan saldo stok awal di 
 - Sistem mempertahankan angka desimal berat selama perhitungan. Subtotal item dibulatkan ke rupiah terdekat dengan metode half-up. Total transaksi adalah jumlah subtotal item yang sudah dibulatkan.
 - Detail transaksi memakai data yang tercatat saat penjualan. Perubahan nama atau harga produk setelah penjualan tetap mempertahankan rincian historis transaksi.
 - Sistem memeriksa bahwa transaksi masih berstatus Menunggu Konfirmasi saat menyimpan koreksi atau pembatalan Transfer. Dibatalkan merupakan status akhir pada alur ini. Transaksi tersebut tetap terlihat di riwayat, tidak masuk laporan penjualan, dan tidak mengurangi stok.
-- Pembatalan transaksi Berhasil mengubah status menjadi Dibatalkan dan mengembalikan stok hanya sebesar jumlah atau berat yang tersedia secara fisik di toko, paling banyak sebesar pengurangan awal per barang atau warna. Mutasi memakai satuan stok dan dasar konversi yang tersimpan pada transaksi asal. Perubahan status dan mutasi tersimpan sebagai satu kesatuan. Pembatalan yang terkirim ulang tidak menambah stok lagi. Jika pembayaran perlu dikembalikan, petugas menanganinya secara manual.
+- Pembatalan transaksi Transfer Berhasil mengubah status menjadi Dibatalkan dan mengembalikan stok hanya sebesar jumlah atau berat yang tersedia secara fisik di toko, paling banyak sebesar pengurangan awal per barang atau warna. Mutasi memakai satuan stok dan dasar konversi yang tersimpan pada transaksi asal. Perubahan status dan mutasi tersimpan sebagai satu kesatuan. Pembatalan yang terkirim ulang tidak menambah stok lagi. Jika pembayaran perlu dikembalikan, petugas menanganinya secara manual. Transaksi Tunai Berhasil tidak dapat dibatalkan; permintaan pembatalan ditolak tanpa mengubah status atau stok.
 - Laporan menggunakan waktu konfirmasi berhasil dalam zona waktu toko. Total penjualan adalah jumlah total transaksi berstatus Berhasil yang dikonfirmasi dalam periode. Jumlah transaksi dihitung dari nomor transaksi unik. Rincian laporan menampilkan nilai yang sama dengan riwayat transaksi. Transaksi yang kemudian dibatalkan dikeluarkan dari omzet periode konfirmasi. Catatan pembatalannya tampil berdasarkan waktu pembatalan, dan nominal aslinya tidak ditambahkan ke omzet. Contoh: penjualan Rp60.000 dikonfirmasi Senin dan dibatalkan Selasa. Saat laporan Senin dibuka kembali, omzet Senin berkurang Rp60.000. Laporan Selasa menampilkan catatan pembatalan Rp60.000. Perhitungan yang sama berlaku di aplikasi dan di Excel yang diekspor setelah pembatalan.
 
 ## 6. Kriteria penerimaan
@@ -129,7 +129,7 @@ Aplikasi dibangun dari awal. Toko mencatat master produk dan saldo stok awal di 
 | AC-23 | Kasir atau pengelola berhasil login. | Dashboard langsung ditampilkan dengan informasi dan akses sesuai perannya. |
 | AC-24 | Hari ini ada transaksi Cash Berhasil, Transfer Berhasil, dan Transfer Menunggu Konfirmasi yang dibuat kemarin. | Ringkasan hanya menghitung dua transaksi Berhasil pada hari konfirmasi. Transfer yang masih menunggu tampil pada daftar tindak lanjut. |
 | AC-25 | Saldo benang putih nol dan saldo benang hitam masih positif. | Daftar stok habis menampilkan benang putih dengan satuan stoknya. |
-| AC-26 | Pengelola membatalkan transaksi Berhasil dengan alasan dan hanya sebagian barang sudah kembali ke toko. | Status menjadi Dibatalkan, transaksi asli tetap di riwayat, stok bertambah hanya sebesar barang yang diterima kembali, dan pembatalan tercatat pada laporan. |
+| AC-26 | Pengelola membatalkan transaksi Transfer Berhasil dengan alasan dan hanya sebagian barang sudah kembali ke toko. | Status menjadi Dibatalkan, transaksi asli tetap di riwayat, stok bertambah hanya sebesar barang yang diterima kembali, dan pembatalan tercatat pada laporan. |
 | AC-27 | Kasir mencatat pembelian dua warna benang yang memiliki harga acuan berbeda. | Kasir dapat mencatat keduanya sebagai dua item dengan harga dan subtotal masing-masing. |
 | AC-28 | Dana Transfer sudah masuk, tetapi stok kurang saat konfirmasi. | Transaksi tetap Menunggu Konfirmasi dan belum masuk omzet. Kasir dapat mengoreksi pesanan dan mencocokkan nilai pembayaran terbaru atau membatalkan dan menangani pengembalian dana secara manual. |
 | AC-29 | Satu penjualan Transfer senilai Rp60.000 dikonfirmasi Senin. Pengelola membatalkannya Selasa. | Setelah pembatalan, transaksi asli tetap terlihat di riwayat. Ringkasan dan lembar Transaksi periode Senin tidak menghitung Rp60.000 tersebut. Laporan dan lembar Pembatalan periode Selasa menampilkan pembatalan Rp60.000 tanpa menambah omzet Selasa. Filter metode Transfer berlaku pada keduanya. |
@@ -140,6 +140,8 @@ Aplikasi dibangun dari awal. Toko mencatat master produk dan saldo stok awal di 
 | AC-34 | Respons Cash terputus dan halaman dimuat ulang sebelum kasir menerima nomor transaksi. | Kasir dapat memeriksa hasil atau mengirim ulang permintaan asli dengan kunci yang sama. Satu penjualan dan satu pengurangan stok tercatat. |
 | AC-35 | Pengelola menetapkan stok awal 0 lalu mencoba menetapkan stok awal sekali lagi. | Penetapan pertama tersimpan tanpa mutasi stok. Penetapan baru kedua ditolak. |
 | AC-36 | Kuantitas atau harga satuan per baris melebihi 15 digit signifikan. | Excel menyimpan nilai tersebut sebagai teks eksak. Nilai yang masih dapat diekspor dengan aman tetap berupa angka. |
+| AC-37 | Pengelola mencoba membatalkan transaksi Tunai yang sudah Berhasil. | Struk tidak menampilkan aksi **Batalkan Transaksi**. Permintaan cancel-success ditolak 409 `SALE_NOT_CANCELLABLE`; status tetap Berhasil dan stok tidak berubah. |
+| AC-38 | Pengelola membuka Cek Transfer lalu mengonfirmasi atau membatalkan Transfer Menunggu Konfirmasi. | Tabel menampilkan kolom **Status** dan **Aksi**. Pengelola dapat membuka dialog **Konfirmasi Transfer** atau **Batalkan Transfer** dari kolom **Aksi**; pelaku tercatat atas akun pengelola. Pop-up struk tidak menampilkan kedua aksi tersebut. |
 
 ## 7. Format laporan penjualan dan Excel
 
@@ -160,12 +162,12 @@ Dashboard menjadi halaman pertama setelah login berhasil.
 
 | Bagian | Kasir | Pengelola |
 |---|---|---|
-| Ringkasan penjualan | Total omzet, jumlah transaksi Berhasil, serta omzet Cash dan Transfer hari ini. | Metrik yang sama dengan periode default Hari Ini, pilihan 7 Hari Terakhir, Bulan Ini, dan rentang tanggal. |
-| Transfer Menunggu Konfirmasi | Jumlah dan daftar transaksi dengan nomor, waktu dibuat, serta total tagihan. Kasir dapat membuka detail untuk memeriksa dan mengonfirmasi. | Dapat melihat antrean transfer yang menunggu. |
-| Tren penjualan | — | Grafik omzet per hari dengan tampilan awal 7 hari terakhir. |
+| Ringkasan penjualan | Total omzet, jumlah transaksi Berhasil, serta omzet Cash dan Transfer hari ini. | Metrik yang sama untuk hari ini. Periode lain dilihat melalui **Lihat Laporan**. |
+| Transfer Menunggu Konfirmasi | Jumlah dan daftar transaksi dengan nomor, waktu dibuat, serta total tagihan. Kasir dapat mengonfirmasi atau membatalkan langsung dari kolom aksi Cek Transfer tanpa membuka detail. | Dapat melihat antrean transfer yang menunggu dan menindaklanjutinya dari Cek Transfer. |
+| Tren penjualan | — | Grafik omzet per hari untuk tujuh hari termasuk hari ini. |
 | Stok habis | Daftar barang reguler dan benang per warna dengan saldo nol, beserta satuan stok. | Daftar yang sama. |
 | Transaksi terbaru | Lima transaksi terakhir dengan nomor, waktu, metode pembayaran, total, dan status. | Daftar yang sama. |
-| Akses cepat | Transaksi Baru dan Cek Transfer. | Lihat Laporan untuk membuka rincian dan mengekspor Excel. |
+| Akses cepat | Tidak ada tombol aksi cepat di header; Transaksi Baru dan Cek Transfer diakses melalui menu navigasi. | Lihat Laporan untuk membuka rincian dan mengekspor Excel. |
 
 Omzet dan grafik menggunakan transaksi berstatus Berhasil berdasarkan waktu konfirmasi dalam zona waktu toko. Daftar transfer mencakup seluruh transaksi yang masih Menunggu Konfirmasi, termasuk yang dibuat sebelum periode penjualan yang ditampilkan.
 
@@ -175,9 +177,10 @@ Omzet dan grafik menggunakan transaksi berstatus Berhasil berdasarkan waktu konf
 |---|---|---|---|
 | Membuka Dashboard sesuai peran | Ya | Ya | FR-18–FR-20 |
 | Melihat riwayat dan detail transaksi | Ya | Ya | FR-07 |
-| Mencatat penjualan dan mengonfirmasi pembayaran Cash atau Transfer | Ya | — | FR-02–FR-06, FR-13, FR-16 |
-| Mengoreksi atau membatalkan Transfer berstatus Menunggu Konfirmasi | Ya | — | FR-15 |
-| Mengelola produk, pilihan satuan jual, harga master, dan konversi stok | — | Ya | FR-01, FR-10 |
+| Mencatat penjualan dan mengonfirmasi pembayaran Cash | Ya | — | FR-02–FR-06, FR-13 |
+| Mengonfirmasi pembayaran Transfer atau membatalkan Transfer berstatus Menunggu Konfirmasi | Ya | Ya | FR-13, FR-15, FR-16 |
+| Mengoreksi rincian Transfer berstatus Menunggu Konfirmasi | Ya | — | FR-15 |
+| Mengelola produk, metode penjualan, harga master, dan konversi stok | — | Ya | FR-01, FR-10 |
 | Mencatat stok awal, stok masuk, dan penyesuaian, serta melihat riwayat mutasi | — | Ya | FR-10–FR-11 |
 | Membatalkan seluruh transaksi berstatus Berhasil dengan alasan | — | Ya | FR-21 |
 | Membuka laporan penjualan, melihat catatan pembatalan, dan mengekspor Excel | — | Ya | FR-08–FR-09, FR-17, FR-22 |
