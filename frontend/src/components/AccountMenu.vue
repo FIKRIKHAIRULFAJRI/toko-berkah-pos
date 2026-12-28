@@ -7,6 +7,7 @@ defineProps({
   initials: { type: String, required: true },
   role: { type: String, required: true },
   busy: Boolean,
+  collapsed: Boolean,
 })
 const emit = defineEmits(['logout'])
 
@@ -46,20 +47,23 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeOnOutside))
     lg:mt-auto lg:border-t lg:border-t-border-subtle lg:pt-4 lg:grid lg:grid-cols-1 lg:justify-items-stretch
     [&_.account-trigger[aria-expanded='true']_.account-chevron]:rotate-180" @keydown="onKeydown">
     <button ref="trigger" type="button" class="account-trigger flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border-0 bg-transparent px-2 py-1.5 text-left text-ink transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-65 motion-reduce:transition-none"
+      :class="collapsed ? 'lg:justify-center lg:px-0' : ''"
+      :title="collapsed ? `${name} (${role})` : undefined"
       :aria-label="`Menu akun ${name}, ${role}`" :aria-expanded="open" :aria-controls="panelId" @click="toggle">
       <span class="account-avatar grid h-9 w-9 flex-none place-items-center rounded-lg bg-surface-selected text-[.78rem] font-semibold tracking-[.02em] text-accent" aria-hidden="true">{{ initials }}</span>
-      <span class="account-trigger-identity grid min-w-0 flex-1">
+      <span class="account-trigger-identity grid min-w-0 flex-1" :class="{ 'lg:hidden': collapsed }">
         <span class="truncate text-[.85rem] font-semibold leading-[1.3] text-ink">{{ name }}</span>
         <span class="truncate text-[.74rem] font-medium leading-[1.25] text-ink-muted">{{ role }}</span>
       </span>
-      <ChevronDown class="account-chevron flex-none text-ink-muted transition-transform duration-150 ease-out motion-reduce:transition-none" :size="16" :stroke-width="1.8" aria-hidden="true" />
+      <ChevronDown class="account-chevron flex-none text-ink-muted transition-transform duration-150 ease-out motion-reduce:transition-none" :class="{ 'lg:hidden': collapsed }" :size="16" :stroke-width="1.8" aria-hidden="true" />
     </button>
 
     <Transition enter-active-class="transition-[opacity,transform] duration-[120ms] ease-out motion-reduce:transition-none"
       leave-active-class="transition-[opacity,transform] duration-[120ms] ease-out motion-reduce:transition-none"
       enter-from-class="translate-y-1 opacity-0" leave-to-class="translate-y-1 opacity-0">
       <div v-if="open" :id="panelId" role="region" aria-label="Detail akun"
-        class="account-panel absolute bottom-[calc(100%_+_8px)] left-0 right-0 z-[15] grid w-full min-w-[13rem] max-w-[16rem] overflow-hidden rounded-xl border border-border-subtle bg-surface wrap-anywhere">
+        class="account-panel absolute bottom-[calc(100%_+_8px)] left-0 z-[15] grid min-w-[13rem] max-w-[16rem] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card wrap-anywhere"
+        :class="collapsed ? 'lg:right-auto lg:w-56' : 'right-0 w-full'">
         <div class="account-card flex min-w-0 items-center gap-2.5 px-3 py-2.5">
           <span class="account-avatar grid h-8 w-8 flex-none place-items-center rounded-lg bg-surface-selected text-[.75rem] font-semibold tracking-[.02em] text-accent" aria-hidden="true">{{ initials }}</span>
           <div class="account-identity grid min-w-0 flex-1">
